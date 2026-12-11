@@ -6,7 +6,7 @@ import {
   validateCommentInput,
   validateSpotInput,
 } from './config-utils.js';
-import { DISTRICTS, matchDistrictFromText } from './districts.js';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js';
 import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js';
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
@@ -982,14 +982,21 @@ async function fillCurrentLocation() {
     const addr = geo.address || {};
 
     const street = [addr.house_number, addr.road].filter(Boolean).join(' ');
-    const ward = addr.suburb || addr.quarter || addr.neighbourhood || addr.village || '';
-    const districtText =
-      addr.city_district || addr.district || addr.county || addr.town || geo.display_name || '';
+    const ward =
+      addr.suburb || addr.city_district || addr.quarter || addr.neighbourhood || addr.village || '';
     const shortAddress = [street, ward].filter(Boolean).join(', ') || geo.display_name || '';
 
     if (shortAddress) el.addressInput.value = shortAddress;
-    const matched = matchDistrictFromText(`${districtText} ${geo.display_name || ''}`);
-    if (matched) setFormDistrict(matched);
+    const matched = resolveDistrictFromGeocode({
+      address: addr,
+      displayName: geo.display_name || '',
+      lat: latitude,
+      lng: longitude,
+    });
+    if (matched) {
+      setFormDistrict(matched);
+      showToast(`Đã tự chọn: ${matched}`);
+    }
   } catch {
     showToast('Chưa lấy được vị trí, bạn nhập tay địa chỉ nhé');
   } finally {
@@ -1236,6 +1243,11 @@ function wireEvents() {
   el.galleryInput.addEventListener('change', (e) => handleFileSelected(e.target.files?.[0]));
   el.locateBtn.addEventListener('click', fillCurrentLocation);
   el.clearGpsBtn.addEventListener('click', () => setCoords(null));
+  el.addressInput.addEventListener('blur', () => {
+    if (state.selectedDistrict) return;
+    const guessed = matchDistrictFromText(el.addressInput.value);
+    if (guessed) setFormDistrict(guessed);
+  });
 
   // Comments Sheet
   el.closeCommentsBtn.addEventListener('click', () => {

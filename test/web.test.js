@@ -13,7 +13,7 @@ import {
   validateCommentInput,
   validateSpotInput,
 } from '../config-utils.js';
-import { matchDistrictFromText } from '../districts.js';
+import { matchDistrictFromText, matchWardToDistrict, resolveDistrictFromGeocode } from '../districts.js';
 
 test('matchDistrictFromText matches TP.HCM urban and suburban district names from GPS reverse geocoding', () => {
   assert.equal(matchDistrictFromText('Phường 7, Gò Vấp, Thành phố Hồ Chí Minh'), 'Gò Vấp');
@@ -23,6 +23,64 @@ test('matchDistrictFromText matches TP.HCM urban and suburban district names fro
   assert.equal(matchDistrictFromText('Huyện Bình Chánh'), 'Bình Chánh');
   assert.equal(matchDistrictFromText('Quận 10, HCM'), 'Quận 10');
   assert.equal(matchDistrictFromText('Đà Lạt, Lâm Đồng'), '');
+});
+
+test('resolveDistrictFromGeocode maps real 2025 TP.HCM Nominatim ward responses to familiar districts', () => {
+  // Real live Nominatim outputs from 2026 (post-2025 Vietnam admin reform without Quận/Huyện names)
+  assert.equal(
+    resolveDistrictFromGeocode({
+      address: { road: 'Ngô Quang Thắm', neighbourhood: 'Ấp Nhơn Đức', city_district: 'Xã Hiệp Phước', city: 'Thành phố Hồ Chí Minh', 'ISO3166-2-lvl4': 'VN-SG' },
+      lat: 10.6625,
+      lng: 106.7025,
+    }),
+    'Nhà Bè'
+  );
+  assert.equal(
+    resolveDistrictFromGeocode({
+      address: { road: 'Đường Lý Tự Trọng', suburb: 'Phường Sài Gòn', city: 'Thành phố Hồ Chí Minh', 'ISO3166-2-lvl4': 'VN-SG' },
+      lat: 10.7769,
+      lng: 106.7009,
+    }),
+    'Quận 1'
+  );
+  assert.equal(
+    resolveDistrictFromGeocode({
+      address: { road: 'Đường Nguyễn Văn Bảo', suburb: 'Phường Hạnh Thông', city: 'Thành phố Hồ Chí Minh', 'ISO3166-2-lvl4': 'VN-SG' },
+      lat: 10.8222,
+      lng: 106.6875,
+    }),
+    'Gò Vấp'
+  );
+  assert.equal(
+    resolveDistrictFromGeocode({
+      address: { road: 'Hẻm 69/2 Nguyễn Gia Trí', suburb: 'Phường Thạnh Mỹ Tây', city: 'Thành phố Hồ Chí Minh', 'ISO3166-2-lvl4': 'VN-SG' },
+      lat: 10.8038,
+      lng: 106.7147,
+    }),
+    'Bình Thạnh'
+  );
+  assert.equal(
+    resolveDistrictFromGeocode({
+      address: { road: 'Hẻm 356 Võ Văn Ngân', suburb: 'Phường Thủ Đức', city: 'Thành phố Hồ Chí Minh', 'ISO3166-2-lvl4': 'VN-SG' },
+      lat: 10.8494,
+      lng: 106.7717,
+    }),
+    'TP. Thủ Đức'
+  );
+  // Ambiguous ward prefixes: Phú Thọ (Q.11) vs Phú Thọ Hòa (Tân Phú); Tân Sơn (Tân Bình) vs Tân Sơn Nhì (Tân Phú)
+  assert.equal(matchWardToDistrict('Phường Phú Thọ Hòa'), 'Tân Phú');
+  assert.equal(matchWardToDistrict('Phường Phú Thọ'), 'Quận 11');
+  assert.equal(matchWardToDistrict('Phường Tân Sơn'), 'Tân Bình');
+  assert.equal(matchWardToDistrict('Phường Tân Sơn Nhì'), 'Tân Phú');
+  // Outside TP.HCM -> Khu vực khác
+  assert.equal(
+    resolveDistrictFromGeocode({
+      address: { city: 'Thành phố Đà Lạt', state: 'Tỉnh Lâm Đồng' },
+      lat: 11.9404,
+      lng: 108.4583,
+    }),
+    'Khu vực khác'
+  );
 });
 
 test('buildGoogleMapsUrl prioritizes exact GPS coordinates, direct Maps links, and clean street queries', () => {
