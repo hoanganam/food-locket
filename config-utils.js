@@ -182,3 +182,33 @@ export function canManageSpot(spot, { isLive, currentUid }) {
   return Boolean(currentUid && spot.ownerUid === currentUid);
 }
 
+/** Validate a comment payload before writing to Firestore. */
+export function validateCommentInput({ spotId, text, author }) {
+  const cleanSpotId = String(spotId || '').trim().slice(0, 128);
+  const cleanText = String(text || '').trim().slice(0, 300);
+  const cleanAuthor = String(author || '').trim().slice(0, 40) || 'Bạn ẩn danh';
+
+  if (!cleanSpotId) {
+    return { error: 'Không tìm thấy bài viết để bình luận.' };
+  }
+  if (!cleanText) {
+    return { error: 'Bạn nhập nội dung bình luận nhé.' };
+  }
+
+  return {
+    data: {
+      spotId: cleanSpotId,
+      text: cleanText,
+      author: cleanAuthor,
+    },
+  };
+}
+
+/** Determine whether the current device/session can delete a comment. */
+export function canDeleteComment(comment, { isLive, currentUid }) {
+  if (!comment) return false;
+  if (!isLive) return true;
+  return Boolean(currentUid && comment.ownerUid && comment.ownerUid === currentUid);
+}
+
+

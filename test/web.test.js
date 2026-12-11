@@ -4,11 +4,13 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   buildGoogleMapsUrl,
+  canDeleteComment,
   canManageSpot,
   decodeConfigHash,
   encodeConfigHash,
   isValidFirebaseConfig,
   parseFirebaseConfigInput,
+  validateCommentInput,
   validateSpotInput,
 } from '../config-utils.js';
 import { matchDistrictFromText } from '../districts.js';
@@ -147,7 +149,21 @@ test('canManageSpot enforces device ownership on live spots while allowing legac
   assert.equal(canManageSpot({ id: 'demo', ownerUid: 'x' }, { isLive: false, currentUid: '' }), true);
 });
 
-test('all static entry files exist and index.html loads module app.js', () => {
+test('validateCommentInput and canDeleteComment enforce validation and ownership', () => {
+  assert.match(validateCommentInput({}).error, /bài viết/i);
+  assert.match(validateCommentInput({ spotId: 's1', text: '   ' }).error, /nội dung/i);
+
+  const ok = validateCommentInput({ spotId: 's1', text: '  Quán này ngon xỉu!  ', author: '  An ' });
+  assert.equal(ok.error, undefined);
+  assert.deepEqual(ok.data, { spotId: 's1', text: 'Quán này ngon xỉu!', author: 'An' });
+
+  assert.equal(canDeleteComment({ ownerUid: 'u1' }, { isLive: true, currentUid: 'u1' }), true);
+  assert.equal(canDeleteComment({ ownerUid: 'u1' }, { isLive: true, currentUid: 'u2' }), false);
+  assert.equal(canDeleteComment({ ownerUid: '' }, { isLive: true, currentUid: 'u1' }), false);
+  assert.equal(canDeleteComment({ ownerUid: 'demo' }, { isLive: false, currentUid: '' }), true);
+});
+
+test('all static entry files exist, index.html hides technical Firebase UI, and loads module app.js', () => {
   const root = new URL('..', import.meta.url).pathname;
   for (const file of ['index.html', 'app.js', 'styles.css', 'firebase-config.js', 'firestore.rules']) {
     assert.ok(fs.existsSync(path.join(root, file)), `Missing ${file}`);
@@ -155,4 +171,5 @@ test('all static entry files exist and index.html loads module app.js', () => {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   assert.match(html, /type="module" src="\.\/app\.js"/);
   assert.match(html, /capture="environment"/);
+  assert.doesNotMatch(html, /firebase|firestore|firebaseConfig/i);
 });

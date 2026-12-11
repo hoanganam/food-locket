@@ -22,24 +22,48 @@ service cloud.firestore {
         && data.photoData.size() <= 350000;
     }
 
+    function validCommentData(data) {
+      return data.keys().hasAll(['spotId', 'text', 'author', 'ownerUid', 'createdAt'])
+        && data.spotId is string
+        && data.spotId.size() > 0
+        && data.spotId.size() <= 128
+        && data.text is string
+        && data.text.size() > 0
+        && data.text.size() <= 300
+        && data.author is string
+        && data.author.size() <= 40
+        && data.ownerUid is string
+        && data.ownerUid.size() > 0
+        && data.ownerUid.size() <= 128;
+    }
+
     match /spots/{spotId} {
-      // Mọi bạn bè có link đều xem được Feed quán ngon
       allow read: if true;
 
-      // Tự động đăng nhập ẩn danh (Anonymous Auth) không cần tạo tài khoản; chỉ cho phép gắn đúng UID của chính máy gửi
       allow create: if request.auth != null
         && request.resource.data.ownerUid == request.auth.uid
         && validSpotData(request.resource.data);
 
-      // Chỉ máy đã đăng bài (hoặc bài cũ chưa gắn ownerUid) mới được sửa lại ảnh / tên / địa chỉ / quận
       allow update: if request.auth != null
         && (!('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid)
         && request.resource.data.ownerUid == request.auth.uid
         && validSpotData(request.resource.data);
 
-      // Chỉ máy đã đăng bài (hoặc bài cũ chưa gắn ownerUid) mới được xoá
       allow delete: if request.auth != null
         && (!('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid);
+    }
+
+    match /comments/{commentId} {
+      allow read: if true;
+
+      allow create: if request.auth != null
+        && request.resource.data.ownerUid == request.auth.uid
+        && validCommentData(request.resource.data);
+
+      allow update: if false;
+
+      allow delete: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid;
     }
   }
 }
