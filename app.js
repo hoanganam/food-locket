@@ -12,9 +12,9 @@ import {
   sanitizeAvatarData,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=11';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=11';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=11';
+} from './config-utils.js?v=12';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=12';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=12';
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';
@@ -130,8 +130,7 @@ const el = {
   locateBtn: document.getElementById('locateBtn'),
   gpsPinBadge: document.getElementById('gpsPinBadge'),
   clearGpsBtn: document.getElementById('clearGpsBtn'),
-  districtChips: document.getElementById('districtChips'),
-  selectedDistrictText: document.getElementById('selectedDistrictText'),
+  districtSelect: document.getElementById('districtSelect'),
   submitBtn: document.getElementById('submitBtn'),
   formError: document.getElementById('formError'),
   commentsModal: document.getElementById('commentsModal'),
@@ -1158,34 +1157,30 @@ function renderAll() {
   }
 }
 
-function renderDistrictChips() {
-  el.districtChips.replaceChildren();
+function renderDistrictOptions() {
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = 'Chọn quận / khu vực...';
+  el.districtSelect.replaceChildren(placeholder);
   for (const d of DISTRICTS) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `chip ${state.selectedDistrict === d.value ? 'selected' : ''}`;
-    btn.dataset.value = d.value;
-    btn.textContent = d.label;
-    btn.addEventListener('click', () => setFormDistrict(d.value));
-    el.districtChips.appendChild(btn);
+    const opt = document.createElement('option');
+    opt.value = d.value;
+    opt.textContent = d.value;
+    el.districtSelect.appendChild(opt);
   }
+  setFormDistrict(state.selectedDistrict);
 }
 
-function setFormDistrict(value, { scrollIntoView = false } = {}) {
-  state.selectedDistrict = value;
-  el.selectedDistrictText.textContent = value || 'Chưa chọn';
-  for (const btn of el.districtChips.querySelectorAll('.chip')) {
-    const isMatch = btn.dataset.value === value;
-    btn.classList.toggle('selected', isMatch);
-    if (isMatch && scrollIntoView) {
-      btn.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }
-  }
+function setFormDistrict(value) {
+  state.selectedDistrict = value || '';
+  el.districtSelect.value = state.selectedDistrict;
+  el.districtSelect.classList.toggle('empty', !state.selectedDistrict);
 }
 
 function setCoords(coords) {
   state.coords = coords;
   el.gpsPinBadge.classList.toggle('hidden', !coords);
+  el.locateBtn.classList.toggle('pinned', Boolean(coords));
 }
 
 function renderCapturePhotos() {
@@ -1295,6 +1290,7 @@ function resetCaptureForm() {
   state.activePhotoIdx = 0;
   state.replaceActivePhoto = false;
   setCoords(null);
+  setFormDistrict('');
   el.cameraInput.value = '';
   el.galleryInput.value = '';
   el.nameInput.value = '';
@@ -1493,7 +1489,7 @@ function applyPlaceSuggestion(item) {
     setCoords({ lat: item.lat, lng: item.lng });
   }
   if (item.district) {
-    setFormDistrict(item.district, { scrollIntoView: true });
+    setFormDistrict(item.district);
     showToast(`Đã điền địa chỉ & ${item.district}`, 'success');
   } else {
     showToast('Đã điền địa chỉ quán', 'success');
@@ -1685,7 +1681,7 @@ async function fillCurrentLocation() {
       lng: longitude,
     });
     if (matched) {
-      setFormDistrict(matched, { scrollIntoView: true });
+      setFormDistrict(matched);
       showToast(`Đã tự chọn: ${matched}`, 'success');
     } else if (!shortAddress) {
       showToast('Đã gắn vị trí quán, bạn nhập thêm địa chỉ nhé');
@@ -2334,6 +2330,7 @@ function wireEvents() {
   );
   el.locateBtn.addEventListener('click', fillCurrentLocation);
   el.clearGpsBtn.addEventListener('click', () => setCoords(null));
+  el.districtSelect.addEventListener('change', (e) => setFormDistrict(e.target.value));
   el.addressInput.addEventListener('blur', () => {
     if (state.selectedDistrict) return;
     const guessed = matchDistrictFromText(el.addressInput.value);
@@ -2601,6 +2598,6 @@ function wireEvents() {
 
 // Init
 updateAvatarBadge();
-renderDistrictChips();
+renderDistrictOptions();
 wireEvents();
 connectBackend();

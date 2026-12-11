@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#ffffff" />
     <title>Food Locket — Quán ngon theo quận</title>
-    <link rel="stylesheet" href="./styles.css?v=11" />
+    <link rel="stylesheet" href="./styles.css?v=12" />
   </head>
   <body>
     <main class="app">
@@ -178,7 +178,13 @@
           </div>
 
           <div class="field">
-            <label class="field-label" for="addressInput">Địa chỉ</label>
+            <div class="field-label">
+              <label for="addressInput">Địa chỉ</label>
+              <span id="gpsPinBadge" class="gps-inline-pill hidden">
+                <span>📍 Đã ghim</span>
+                <button id="clearGpsBtn" class="gps-inline-clear" type="button" aria-label="Bỏ vị trí">✕</button>
+              </span>
+            </div>
             <div class="input-row">
               <input
                 id="addressInput"
@@ -190,18 +196,27 @@
               />
               <button id="locateBtn" class="gps-btn" type="button">📍 Vị trí</button>
             </div>
-            <div id="gpsPinBadge" class="gps-pin-badge hidden">
-              <span>📍 Đã gắn vị trí quán</span>
-              <button id="clearGpsBtn" class="gps-clear-btn" type="button">Bỏ vị trí</button>
-            </div>
           </div>
 
           <div class="field">
-            <div class="field-label">
-              <span>Chọn quận</span>
-              <span id="selectedDistrictText" style="color: var(--ink)">Chưa chọn</span>
+            <label class="field-label" for="districtSelect">Quận / Khu vực</label>
+            <div class="select-wrap">
+              <select id="districtSelect" class="soft-select empty" required>
+                <option value="">Chọn quận / khu vực...</option>
+              </select>
+              <svg
+                class="select-chevron"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
             </div>
-            <div id="districtChips" class="district-chips"></div>
           </div>
 
           <button id="submitBtn" class="submit-pill" type="submit">Gửi quán</button>
@@ -391,6 +406,6 @@
       <img id="lightboxImg" class="lightbox-img" alt="Xem ảnh lớn" />
     </div>
 
-    <script type="module" src="./app.js?v=11"></script>
+    <script type="module" src="./app.js?v=12"></script>
   </body>
 </html>

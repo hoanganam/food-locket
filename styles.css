@@ -1318,53 +1318,80 @@ body {
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.gps-pin-badge {
-  margin-top: 7px;
-  padding: 7px 11px;
-  border-radius: 12px;
+.gps-btn.pinned {
   background: #ecfdf5;
   color: #047857;
-  font-size: 12px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
 }
 
-.gps-clear-btn {
-  border: 0;
-  background: rgba(4, 120, 87, 0.12);
-  color: #047857;
+.gps-inline-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px 2px 8px;
   border-radius: 999px;
-  padding: 3px 9px;
+  background: #ecfdf5;
+  color: #047857;
   font-size: 11.5px;
   font-weight: 700;
-  cursor: pointer;
 }
 
-.district-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.chip {
+.gps-inline-clear {
   border: 0;
-  background: var(--surface);
-  color: var(--muted-2);
+  background: rgba(4, 120, 87, 0.14);
+  color: #047857;
+  width: 17px;
+  height: 17px;
   border-radius: 999px;
-  padding: 7px 12px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
   cursor: pointer;
 }
 
-.chip.selected {
-  background: var(--ink);
-  color: #ffffff;
+.select-wrap {
+  position: relative;
+}
+
+.soft-select {
+  width: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1.5px solid transparent;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 14px;
+  padding: 12px 38px 12px 14px;
+  font-size: 15.5px;
+  font-weight: 600;
+  font-family: inherit;
+  outline: none;
+  cursor: pointer;
+}
+
+.soft-select.empty {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.soft-select:focus {
+  border-color: var(--ink);
+  background: #ffffff;
+}
+
+.select-chevron {
+  position: absolute;
+  right: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 17px;
+  height: 17px;
+  color: var(--muted-2);
+  pointer-events: none;
 }
 
 .submit-pill {

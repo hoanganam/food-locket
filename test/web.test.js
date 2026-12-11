@@ -363,6 +363,8 @@ test('all static entry files exist, index.html has valid unique structure and hi
   assert.equal((html.match(/<\/body>/g) || []).length, 1);
   assert.equal((html.match(/<script\b/g) || []).length, 1);
   assert.equal((html.match(/class="photo-bar"/g) || []).length, 1);
+  assert.equal((html.match(/id="districtSelect"/g) || []).length, 1);
+  assert.equal((html.match(/id="districtChips"/g) || []).length, 0);
   assert.equal((html.match(/<div\b/g) || []).length, (html.match(/<\/div>/g) || []).length);
 
   // Ensure every id="..." in index.html is globally unique
