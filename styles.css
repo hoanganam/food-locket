@@ -948,3 +948,14 @@ body {
   align-items: center;
   justify-content: space-between;
 }
+
+.sheet-menu-btn.danger {
+  background: #fff1f2;
+  color: #e11d48;
+}
+
+.sheet-menu-btn.danger-confirm {
+  background: #e11d48;
+  color: #ffffff;
+}
+

@@ -115,3 +115,12 @@ export function validateSpotInput({ name, address, district, photoData, author }
     },
   };
 }
+
+/** Determine whether the current device/session can edit or delete a spot. */
+export function canManageSpot(spot, { isLive, currentUid }) {
+  if (!spot) return false;
+  if (!isLive) return true;
+  if (!spot.ownerUid) return true;
+  return Boolean(currentUid && spot.ownerUid === currentUid);
+}
+

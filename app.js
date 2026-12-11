@@ -1,4 +1,5 @@
 import {
+  canManageSpot,
   decodeConfigHash,
   encodeConfigHash,
   isValidFirebaseConfig,
@@ -40,6 +41,10 @@ const state = {
   configSource: 'demo',
   db: null,
   firestoreApi: null,
+  auth: null,
+  authApi: null,
+  authUnsubscribe: null,
+  currentUid: '',
   unsubscribe: null,
   spots: [],
   activeTab: 'feed',
@@ -47,6 +52,7 @@ const state = {
   onlyLiked: false,
   searchQuery: '',
   selectedDistrict: '',
+  editingSpotId: null,
   photoData: '',
   isSubmitting: false,
   likedIds: loadLikedIds(),
@@ -75,6 +81,7 @@ const el = {
   cameraInput: document.getElementById('cameraInput'),
   galleryInput: document.getElementById('galleryInput'),
   captureModal: document.getElementById('captureModal'),
+  captureModalTitle: document.getElementById('captureModalTitle'),
   closeCaptureBtn: document.getElementById('closeCaptureBtn'),
   captureBox: document.getElementById('captureBox'),
   capturePrompt: document.getElementById('capturePrompt'),
@@ -387,6 +394,36 @@ function openSpotActions(spot) {
   });
   menu.appendChild(shareBtn);
 
+  if (canManageSpot(spot, { isLive: Boolean(state.db), currentUid: state.currentUid })) {
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'sheet-menu-btn';
+    editBtn.innerHTML = '<span>Chỉnh sửa quán / Đổi ảnh</span><span>✎</span>';
+    editBtn.addEventListener('click', () => {
+      el.detailModal.classList.add('hidden');
+      openEditModal(spot);
+    });
+    menu.appendChild(editBtn);
+
+    let confirmDelete = false;
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'sheet-menu-btn danger';
+    deleteBtn.innerHTML = '<span>Xoá bài đăng này</span><span>✕</span>';
+    deleteBtn.addEventListener('click', async () => {
+      if (!confirmDelete) {
+        confirmDelete = true;
+        deleteBtn.className = 'sheet-menu-btn danger-confirm';
+        deleteBtn.innerHTML = '<span>Bấm lần nữa để xác nhận xoá</span><span>✕</span>';
+        return;
+      }
+      deleteBtn.disabled = true;
+      deleteBtn.innerHTML = '<span>Đang xoá...</span><span>...</span>';
+      await deleteSpot(spot);
+    });
+    menu.appendChild(deleteBtn);
+  }
+
   el.detailContent.appendChild(menu);
   el.detailModal.classList.remove('hidden');
 }
@@ -677,11 +714,47 @@ function setFormDistrict(value) {
 }
 
 function openCaptureModal() {
+  if (state.editingSpotId) {
+    resetCaptureForm();
+  }
+  state.editingSpotId = null;
+  el.captureModalTitle.textContent = 'Chia sẻ quán ngon';
+  el.submitBtn.textContent = 'Gửi quán';
   el.formError.classList.add('hidden');
   el.captureModal.classList.remove('hidden');
 }
 
+function openEditModal(spot) {
+  state.editingSpotId = spot.id;
+  el.captureModalTitle.textContent = 'Chỉnh sửa quán';
+  el.submitBtn.textContent = 'Lưu thay đổi';
+  el.formError.classList.add('hidden');
+
+  el.nameInput.value = spot.name || '';
+  el.addressInput.value = spot.address || '';
+  setFormDistrict(spot.district || '');
+
+  state.photoData = spot.photoData || '';
+  if (state.photoData) {
+    el.previewImg.src = state.photoData;
+    el.previewImg.classList.remove('hidden');
+    el.capturePrompt.classList.add('hidden');
+    el.retakeBtn.classList.remove('hidden');
+    el.captureBox.classList.add('has-photo');
+    el.photoMeta.textContent = 'Ảnh hiện tại (có thể chụp lại)';
+  } else {
+    el.previewImg.classList.add('hidden');
+    el.capturePrompt.classList.remove('hidden');
+    el.retakeBtn.classList.add('hidden');
+    el.captureBox.classList.remove('has-photo');
+    el.photoMeta.textContent = 'Chưa có ảnh';
+  }
+
+  el.captureModal.classList.remove('hidden');
+}
+
 function resetCaptureForm() {
+  state.editingSpotId = null;
   state.photoData = '';
   el.cameraInput.value = '';
   el.galleryInput.value = '';
@@ -694,6 +767,8 @@ function resetCaptureForm() {
   el.nameInput.value = '';
   el.addressInput.value = '';
   el.formError.classList.add('hidden');
+  el.captureModalTitle.textContent = 'Chia sẻ quán ngon';
+  el.submitBtn.textContent = 'Gửi quán';
 }
 
 async function compressPhotoForFirestore(file) {
@@ -815,10 +890,44 @@ function saveDemoSpots(spots) {
   localStorage.setItem(STORAGE_DEMO_SPOTS_KEY, JSON.stringify(spots.slice(0, 40)));
 }
 
+async function ensureSignedIn() {
+  if (!state.auth || !state.authApi) return '';
+  if (state.auth.currentUser?.uid) {
+    state.currentUid = state.auth.currentUser.uid;
+    return state.currentUid;
+  }
+  const cred = await state.authApi.signInAnonymously(state.auth);
+  state.currentUid = cred.user?.uid || '';
+  return state.currentUid;
+}
+
+async function deleteSpot(spot) {
+  try {
+    if (state.db && state.firestoreApi) {
+      await ensureSignedIn();
+      const ref = state.firestoreApi.doc(state.db, 'spots', spot.id);
+      await state.firestoreApi.deleteDoc(ref);
+    } else {
+      state.spots = state.spots.filter((s) => s.id !== spot.id);
+      saveDemoSpots(state.spots);
+      renderAll();
+    }
+    el.detailModal.classList.add('hidden');
+    showToast(`Đã xoá ${spot.name}`);
+  } catch (err) {
+    el.detailModal.classList.add('hidden');
+    showToast(`Không thể xoá: ${err.message}`);
+  }
+}
+
 async function connectBackend() {
   if (state.unsubscribe) {
     state.unsubscribe();
     state.unsubscribe = null;
+  }
+  if (state.authUnsubscribe) {
+    state.authUnsubscribe();
+    state.authUnsubscribe = null;
   }
 
   const resolved = resolveInitialConfig();
@@ -829,6 +938,8 @@ async function connectBackend() {
     el.liveDot.classList.add('demo');
     el.firebaseStatusLabel.textContent = 'Chế độ Demo · Cài Firebase';
     state.db = null;
+    state.auth = null;
+    state.currentUid = '';
     state.spots = loadDemoSpots();
     renderAll();
     return;
@@ -838,9 +949,10 @@ async function connectBackend() {
   el.firebaseStatusLabel.textContent = `Live Firestore (${state.activeConfig.projectId})`;
 
   try {
-    const [appMod, fsMod] = await Promise.all([
+    const [appMod, fsMod, authMod] = await Promise.all([
       import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-app.js`),
       import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`),
+      import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth.js`),
     ]);
 
     const appName = `food-locket-${state.activeConfig.projectId}`;
@@ -848,8 +960,23 @@ async function connectBackend() {
       appMod.getApps().find((a) => a.name === appName) ||
       appMod.initializeApp(state.activeConfig, appName);
     const db = fsMod.getFirestore(app);
+    const auth = authMod.getAuth(app);
     state.db = db;
     state.firestoreApi = fsMod;
+    state.auth = auth;
+    state.authApi = authMod;
+
+    state.authUnsubscribe = authMod.onAuthStateChanged(auth, (user) => {
+      state.currentUid = user?.uid || '';
+    });
+
+    if (!auth.currentUser) {
+      authMod.signInAnonymously(auth).catch((err) => {
+        showToast(`Chưa bật đăng nhập ẩn danh: ${err.message}`);
+      });
+    } else {
+      state.currentUid = auth.currentUser.uid;
+    }
 
     const q = fsMod.query(
       fsMod.collection(db, 'spots'),
@@ -860,15 +987,16 @@ async function connectBackend() {
     state.unsubscribe = fsMod.onSnapshot(
       q,
       (snapshot) => {
-        state.spots = snapshot.docs.map((doc) => {
-          const d = doc.data();
+        state.spots = snapshot.docs.map((docSnap) => {
+          const d = docSnap.data();
           const ts = d.createdAt?.toMillis ? d.createdAt.toMillis() : Date.now();
           return {
-            id: doc.id,
+            id: docSnap.id,
             name: d.name || '',
             address: d.address || '',
             district: d.district || 'Khu vực khác',
             author: d.author || 'Ẩn danh',
+            ownerUid: d.ownerUid || '',
             photoData: d.photoData || '',
             createdAtMs: ts,
           };
@@ -1037,40 +1165,67 @@ function wireEvents() {
       return;
     }
 
+    const isEditing = Boolean(state.editingSpotId);
     state.isSubmitting = true;
     el.submitBtn.disabled = true;
-    el.submitBtn.textContent = 'Đang gửi...';
+    el.submitBtn.textContent = isEditing ? 'Đang lưu...' : 'Đang gửi...';
 
     try {
       if (state.db && state.firestoreApi) {
-        await state.firestoreApi.addDoc(state.firestoreApi.collection(state.db, 'spots'), {
-          ...validated.data,
-          createdAt: state.firestoreApi.serverTimestamp(),
-        });
+        const uid = await ensureSignedIn();
+        if (!uid) {
+          throw new Error('Không xác thực được phiên gửi bài (hãy thử tải lại trang).');
+        }
+        if (isEditing) {
+          const ref = state.firestoreApi.doc(state.db, 'spots', state.editingSpotId);
+          await state.firestoreApi.updateDoc(ref, {
+            ...validated.data,
+            ownerUid: uid,
+          });
+        } else {
+          await state.firestoreApi.addDoc(state.firestoreApi.collection(state.db, 'spots'), {
+            ...validated.data,
+            ownerUid: uid,
+            createdAt: state.firestoreApi.serverTimestamp(),
+          });
+        }
       } else {
-        const item = {
-          id: `demo-${Date.now()}`,
-          ...validated.data,
-          createdAtMs: Date.now(),
-        };
-        state.spots = [item, ...state.spots];
+        if (isEditing) {
+          state.spots = state.spots.map((s) =>
+            s.id === state.editingSpotId ? { ...s, ...validated.data } : s
+          );
+        } else {
+          const item = {
+            id: `demo-${Date.now()}`,
+            ...validated.data,
+            ownerUid: 'demo',
+            createdAtMs: Date.now(),
+          };
+          state.spots = [item, ...state.spots];
+        }
         saveDemoSpots(state.spots);
         renderAll();
       }
 
+      const savedName = validated.data.name;
+      const savedDistrict = validated.data.district;
       resetCaptureForm();
       el.captureModal.classList.add('hidden');
       state.districtFilter = '';
       state.onlyLiked = false;
       switchTab('feed');
-      showToast(`Đã gửi ${validated.data.name} (${validated.data.district})`);
+      showToast(
+        isEditing
+          ? `Đã cập nhật ${savedName} (${savedDistrict})`
+          : `Đã gửi ${savedName} (${savedDistrict})`
+      );
     } catch (err) {
-      el.formError.textContent = `Gửi thất bại: ${err.message}`;
+      el.formError.textContent = `${isEditing ? 'Lưu' : 'Gửi'} thất bại: ${err.message}`;
       el.formError.classList.remove('hidden');
     } finally {
       state.isSubmitting = false;
       el.submitBtn.disabled = false;
-      el.submitBtn.textContent = 'Gửi quán';
+      el.submitBtn.textContent = state.editingSpotId ? 'Lưu thay đổi' : 'Gửi quán';
     }
   });
 }

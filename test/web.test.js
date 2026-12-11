@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  canManageSpot,
   decodeConfigHash,
   encodeConfigHash,
   isValidFirebaseConfig,
@@ -85,6 +86,14 @@ test('validateSpotInput checks required fields, image format, size, and district
     author: 'Đức Anh',
     photoData: 'data:image/jpeg;base64,abc',
   });
+});
+
+test('canManageSpot enforces device ownership on live spots while allowing legacy spots', () => {
+  assert.equal(canManageSpot({ id: '1', ownerUid: 'uid-a' }, { isLive: true, currentUid: 'uid-a' }), true);
+  assert.equal(canManageSpot({ id: '1', ownerUid: 'uid-a' }, { isLive: true, currentUid: 'uid-b' }), false);
+  assert.equal(canManageSpot({ id: '1', ownerUid: 'uid-a' }, { isLive: true, currentUid: '' }), false);
+  assert.equal(canManageSpot({ id: 'legacy' }, { isLive: true, currentUid: 'uid-b' }), true);
+  assert.equal(canManageSpot({ id: 'demo', ownerUid: 'x' }, { isLive: false, currentUid: '' }), true);
 });
 
 test('all static entry files exist and index.html loads module app.js', () => {
