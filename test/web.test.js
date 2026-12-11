@@ -211,11 +211,13 @@ test('validateSpotInput checks required fields, image format, size, and district
       'data:image/jpeg;base64,img3',
     ],
     name: 'Ốc Đào',
+    note: '  Nên gọi ốc hương rang muối + càng ghẹ  ',
     address: '212B Nguyễn Trãi',
     district: 'Quận 1',
     author: 'Đức Anh',
   });
   assert.equal(multi.error, undefined);
+  assert.equal(multi.data.note, 'Nên gọi ốc hương rang muối + càng ghẹ');
   assert.equal(multi.data.photoData, 'data:image/jpeg;base64,img1');
   assert.deepEqual(multi.data.extraPhotos, [
     'data:image/jpeg;base64,img2',
@@ -348,6 +350,7 @@ test('all static entry files exist, index.html has valid unique structure and hi
   assert.equal((html.match(/<head>/g) || []).length, 1);
   assert.equal((html.match(/id="spotForm"/g) || []).length, 1);
   assert.equal((html.match(/id="nameInput"/g) || []).length, 1);
+  assert.equal((html.match(/id="noteInput"/g) || []).length, 1);
   assert.equal((html.match(/id="addressInput"/g) || []).length, 1);
   assert.equal((html.match(/id="pinModal"/g) || []).length, 1);
 

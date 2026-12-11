@@ -1429,6 +1429,31 @@ body {
   color: #ffffff;
 }
 
+/* Post Caption / Dish Recommend Note */
+.post-note {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.post-note-author {
+  font-weight: 700;
+  margin-right: 6px;
+}
+
+.detail-note {
+  margin: 0 0 14px;
+  padding: 10px 13px;
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
 /* Comment Preview on Feed Cards */
 .comment-preview-btn {
   border: 0;

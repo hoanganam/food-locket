@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#ffffff" />
     <title>Food Locket — Quán ngon theo quận</title>
-    <link rel="stylesheet" href="./styles.css?v=8" />
+    <link rel="stylesheet" href="./styles.css?v=9" />
   </head>
   <body>
     <main class="app">
@@ -168,6 +168,17 @@
               />
               <div id="nameSuggestions" class="suggestions-menu hidden" role="listbox"></div>
             </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="noteInput">Món nên gọi / Status ngắn (tuỳ chọn)</label>
+            <input
+              id="noteInput"
+              class="soft-input"
+              type="text"
+              placeholder="VD: Nên gọi bún bò gân + chả cua, đi sớm đỡ đông..."
+              maxlength="160"
+            />
           </div>
 
           <div class="field">
@@ -366,6 +377,6 @@
       </div>
     </div>
 
-    <script type="module" src="./app.js?v=8"></script>
+    <script type="module" src="./app.js?v=9"></script>
   </body>
 </html>

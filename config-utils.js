@@ -134,6 +134,7 @@ export function decodeConfigHash(token) {
 /** Validate a Food Locket spot payload before writing to Firestore. */
 export function validateSpotInput({
   name,
+  note,
   address,
   district,
   photoData,
@@ -145,6 +146,7 @@ export function validateSpotInput({
   lng,
 }) {
   const cleanName = String(name || '').trim().slice(0, 120);
+  const cleanNote = String(note || '').trim().slice(0, 160);
   const cleanAddress = String(address || '').trim().slice(0, 240);
   const cleanDistrict = String(district || '').trim();
   const cleanAuthor = String(author || '').trim().slice(0, 40) || 'Ẩn danh';
@@ -187,6 +189,10 @@ export function validateSpotInput({
     author: cleanAuthor,
     photoData: rawPhotos[0],
   };
+
+  if (cleanNote) {
+    data.note = cleanNote;
+  }
 
   if (rawPhotos.length > 1) {
     data.extraPhotos = rawPhotos.slice(1);

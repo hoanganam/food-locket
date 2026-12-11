@@ -12,9 +12,9 @@ import {
   sanitizeAvatarData,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=8';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=8';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=8';
+} from './config-utils.js?v=9';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=9';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=9';
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';
@@ -123,6 +123,7 @@ const el = {
   spotForm: document.getElementById('spotForm'),
   nameInput: document.getElementById('nameInput'),
   nameSuggestions: document.getElementById('nameSuggestions'),
+  noteInput: document.getElementById('noteInput'),
   addressInput: document.getElementById('addressInput'),
   locateBtn: document.getElementById('locateBtn'),
   gpsPinBadge: document.getElementById('gpsPinBadge'),
@@ -661,9 +662,16 @@ function openSpotActions(spot) {
 
   const { name: spotAuthorName } = resolveAuthorInfo(spot);
   const sub = document.createElement('p');
-  sub.style.cssText = 'margin: 0 0 14px; font-size: 13.5px; color: var(--muted-2); line-height: 1.45;';
+  sub.style.cssText = 'margin: 0 0 12px; font-size: 13.5px; color: var(--muted-2); line-height: 1.45;';
   sub.textContent = `${spot.district} · ${spot.address} · chia sẻ bởi ${spotAuthorName || 'Ẩn danh'}`;
   el.detailContent.appendChild(sub);
+
+  if (spot.note) {
+    const noteBox = document.createElement('p');
+    noteBox.className = 'detail-note';
+    noteBox.textContent = `“${spot.note}”`;
+    el.detailContent.appendChild(noteBox);
+  }
 
   const photos = getSpotPhotos(spot);
   if (photos.length > 0) {
@@ -873,6 +881,21 @@ function buildPostCard(spot) {
   if (photoDots) card.appendChild(photoDots);
   card.appendChild(actions);
 
+  if (spot.note) {
+    const noteP = document.createElement('p');
+    noteP.className = 'post-note';
+    if (spotAuthorName && spotAuthorName !== 'Ẩn danh') {
+      const noteAuthor = document.createElement('span');
+      noteAuthor.className = 'post-note-author';
+      noteAuthor.textContent = spotAuthorName;
+      noteP.appendChild(noteAuthor);
+    }
+    const noteTxt = document.createElement('span');
+    noteTxt.textContent = spot.note;
+    noteP.appendChild(noteTxt);
+    card.appendChild(noteP);
+  }
+
   if (spotComments.length > 0) {
     const latest = spotComments[spotComments.length - 1];
     const previewBtn = document.createElement('button');
@@ -971,7 +994,7 @@ function renderDistrictBoard() {
 
   const matching = q
     ? state.spots.filter((s) =>
-      `${s.name} ${s.address} ${s.district} ${s.author}`.toLowerCase().includes(q)
+      `${s.name} ${s.note || ''} ${s.address} ${s.district} ${s.author}`.toLowerCase().includes(q)
     )
     : state.spots;
 
@@ -1195,6 +1218,7 @@ function openEditModal(spot) {
   el.formError.classList.add('hidden');
 
   el.nameInput.value = spot.name || '';
+  el.noteInput.value = spot.note || '';
   el.addressInput.value = spot.address || '';
   setFormDistrict(spot.district || '');
   setCoords(spot.lat != null && spot.lng != null ? { lat: spot.lat, lng: spot.lng } : null);
@@ -1215,6 +1239,7 @@ function resetCaptureForm() {
   el.cameraInput.value = '';
   el.galleryInput.value = '';
   el.nameInput.value = '';
+  el.noteInput.value = '';
   el.addressInput.value = '';
   el.formError.classList.add('hidden');
   el.captureModalTitle.textContent = 'Chia sẻ quán ngon';
@@ -2076,6 +2101,7 @@ async function connectBackend() {
           return {
             id: docSnap.id,
             name: d.name || '',
+            note: d.note || '',
             address: d.address || '',
             district: d.district || 'Khu vực khác',
             author: d.author || 'Ẩn danh',
@@ -2408,6 +2434,7 @@ function wireEvents() {
 
     const validated = validateSpotInput({
       name: el.nameInput.value,
+      note: el.noteInput.value,
       address: el.addressInput.value,
       district: state.selectedDistrict,
       photos: state.photos,
@@ -2437,6 +2464,7 @@ function wireEvents() {
           const ref = state.firestoreApi.doc(state.db, 'spots', state.editingSpotId);
           await state.firestoreApi.updateDoc(ref, {
             ...validated.data,
+            note: validated.data.note || '',
             extraPhotos: validated.data.extraPhotos || [],
             lat: validated.data.lat ?? null,
             lng: validated.data.lng ?? null,
