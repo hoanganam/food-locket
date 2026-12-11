@@ -11,10 +11,10 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#ffffff" />
     <title>Food Locket — Quán ngon theo quận</title>
-    <link rel="manifest" href="./manifest.json?v=23" />
-    <link id="appFavicon" rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=23" />
-    <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=23" />
-    <link rel="stylesheet" href="./styles.css?v=23" />
+    <link rel="manifest" href="./manifest.json?v=24" />
+    <link id="appFavicon" rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=24" />
+    <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=24" />
+    <link rel="stylesheet" href="./styles.css?v=24" />
   </head>
   <body>
     <main class="app">
@@ -42,6 +42,8 @@
               <span id="topbarNotifIcon" class="topbar-notif-icon"></span>
             </span>
           </button>
+
+          <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
         </div>
 
         <button id="notifTopBtn" class="icon-circle" type="button" aria-label="Thông báo">
@@ -120,9 +122,6 @@
         <img id="dockAvatarImg" class="avatar-fill hidden" alt="Ảnh đại diện" />
       </button>
     </nav>
-
-    <!-- TOAST -->
-    <div id="toast" class="toast hidden"></div>
 
     <!-- HIDDEN FILE INPUTS -->
     <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden />
@@ -495,6 +494,6 @@
       <img id="lightboxImg" class="lightbox-img" alt="Xem ảnh lớn" />
     </div>
 
-    <script type="module" src="./app.js?v=23"></script>
+    <script type="module" src="./app.js?v=24"></script>
   </body>
 </html>
