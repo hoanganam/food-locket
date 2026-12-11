@@ -35,6 +35,7 @@ import {
   validateSpotInput,
 } from '../config-utils.js';
 import { matchDistrictFromText, matchWardToDistrict, resolveDistrictFromGeocode } from '../districts.js';
+import { findNearbyRestaurants, pickDailyRestaurant } from '../restaurant-discovery.js';
 
 test('matchDistrictFromText matches TP.HCM urban and suburban district names from GPS reverse geocoding', () => {
   assert.equal(matchDistrictFromText('Phường 7, Gò Vấp, Thành phố Hồ Chí Minh'), 'Gò Vấp');
@@ -627,4 +628,31 @@ test('all static entry files exist, index.html has valid unique structure and hi
   }
   assert.match(appJs, /Đang tải/);
   assert.match(appJs, /Đăng quán thành công!/);
+});
+
+test('discovery keeps the ten nearest restaurants within 3 km and marks district distances approximate', () => {
+  const center = { lat: 10.7757, lng: 106.7004 };
+  const nearby = Array.from({ length: 12 }, (_, index) => ({
+    name: `Quán ${index}`,
+    lat: center.lat + index * 0.001,
+    lng: center.lng,
+  }));
+  const outside = { name: 'Ngoài bán kính', lat: center.lat + 0.04, lng: center.lng };
+
+  const results = findNearbyRestaurants([outside, ...nearby.reverse()], center, { approximate: true });
+  assert.equal(results.length, 10);
+  assert.equal(results[0].place.name, 'Quán 0');
+  assert.equal(results[9].place.name, 'Quán 9');
+  assert.match(results[0].distanceLabel, /^~/);
+  assert.deepEqual(findNearbyRestaurants([outside], center), []);
+  assert.equal(findNearbyRestaurants([outside], center, { radiusKm: 8 })[0].place, outside);
+  assert.deepEqual(findNearbyRestaurants(nearby, null), []);
+});
+
+test('the daily wall recommendation stays stable on the same local day and rotates the next day', () => {
+  const restaurants = [{ name: 'Quán A' }, { name: 'Quán B' }, { name: 'Quán C' }];
+  const morning = pickDailyRestaurant(restaurants, new Date(2026, 11, 11, 0, 1));
+  assert.equal(morning, pickDailyRestaurant(restaurants, new Date(2026, 11, 11, 23, 59)));
+  assert.notEqual(morning, pickDailyRestaurant(restaurants, new Date(2026, 11, 12, 0, 1)));
+  assert.equal(pickDailyRestaurant([]), null);
 });

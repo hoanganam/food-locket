@@ -26,7 +26,8 @@ import {
   validateCommentInput,
   validateSpotInput,
 } from './config-utils.js?v=27';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=27';
+import { DISTRICTS, getDistrictCentroid, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=27';
+import { fetchRestaurantCatalog, findNearbyRestaurants, pickDailyRestaurant } from './restaurant-discovery.js?v=28';
 import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=27';
 
 const DEFAULT_APP_ICON_URL = './icon-180.png?v=27';
@@ -122,6 +123,10 @@ const state = {
   activeMention: null,
   userCoords: null,
   eatTodayLoadingGps: false,
+  eatTodayMode: 'group',
+  eatTodayArea: null,
+  restaurantCatalog: [],
+  restaurantCatalogStatus: 'idle',
   eatTodayItems: [],
   eatTodayIdx: 0,
   storySlides: [],
@@ -245,6 +250,11 @@ const el = {
   eatTodayModal: document.getElementById('eatTodayModal'),
   closeEatTodayBtn: document.getElementById('closeEatTodayBtn'),
   eatTodayStatus: document.getElementById('eatTodayStatus'),
+  eatTodayGroupBtn: document.getElementById('eatTodayGroupBtn'),
+  eatTodayDiscoverBtn: document.getElementById('eatTodayDiscoverBtn'),
+  eatTodayAreaRow: document.getElementById('eatTodayAreaRow'),
+  eatTodayAreaSelect: document.getElementById('eatTodayAreaSelect'),
+  eatTodayGpsBtn: document.getElementById('eatTodayGpsBtn'),
   eatTodayBody: document.getElementById('eatTodayBody'),
   storyViewerModal: document.getElementById('storyViewerModal'),
   storyProgressBars: document.getElementById('storyProgressBars'),
@@ -776,13 +786,23 @@ function renderStoryStrip() {
   }
 }
 
-function requestUserLocationForEatToday() {
-  if (!navigator.geolocation) {
-    state.eatTodayLoadingGps = false;
-    state.eatTodayItems = rankSpotsForEatToday(state.spots, null);
-    renderEatTodayModal();
+async function loadRestaurantCatalog({ retry = false } = {}) {
+  if (state.restaurantCatalogStatus !== 'idle' && !(retry && state.restaurantCatalogStatus === 'error')) {
     return;
   }
+  state.restaurantCatalogStatus = 'loading';
+  try {
+    state.restaurantCatalog = await fetchRestaurantCatalog();
+    state.restaurantCatalogStatus = 'ready';
+  } catch {
+    state.restaurantCatalogStatus = 'error';
+  }
+  if (state.activeTab === 'feed') renderFeed();
+  renderEatTodayModal();
+}
+
+function requestUserLocationForEatToday({ discover = false } = {}) {
+  if (!navigator.geolocation || state.eatTodayLoadingGps) return;
   state.eatTodayLoadingGps = true;
   renderEatTodayModal();
   navigator.geolocation.getCurrentPosition(
@@ -792,35 +812,185 @@ function requestUserLocationForEatToday() {
         lng: Number(pos.coords.longitude.toFixed(6)),
       };
       state.eatTodayLoadingGps = false;
-      state.eatTodayItems = rankSpotsForEatToday(state.spots, state.userCoords);
-      state.eatTodayIdx = 0;
+      if (discover) state.eatTodayArea = '';
+      if (discover || state.eatTodayMode === 'group') state.eatTodayIdx = 0;
       renderEatTodayModal();
       renderStoryStrip();
     },
     () => {
       state.eatTodayLoadingGps = false;
-      state.eatTodayItems = rankSpotsForEatToday(state.spots, state.userCoords);
+      if (discover) showToast('Không lấy được vị trí. Bạn vẫn có thể chọn khu vực.');
       renderEatTodayModal();
     },
     { enableHighAccuracy: false, timeout: 4500, maximumAge: 300000 }
   );
 }
 
-function openEatTodayModal() {
-  state.eatTodayItems = rankSpotsForEatToday(state.spots, state.userCoords);
+function setEatTodayMode(mode) {
+  state.eatTodayMode = mode;
   state.eatTodayIdx = 0;
-  el.eatTodayModal.classList.remove('hidden');
+  if (mode === 'nearby') {
+    if (state.eatTodayArea === null) {
+      state.eatTodayArea = state.userCoords ? '' : (
+        getDistrictCentroid(state.districtFilter) ? state.districtFilter : 'Quận 1'
+      );
+    }
+    loadRestaurantCatalog();
+  }
   renderEatTodayModal();
-  if (!state.userCoords && state.spots.length > 0) {
+}
+
+function openEatTodayModal(mode = 'group') {
+  el.eatTodayModal.classList.remove('hidden');
+  setEatTodayMode(mode);
+  if (mode === 'group' && !state.userCoords && state.spots.length > 0) {
     requestUserLocationForEatToday();
   }
 }
 
+function buildDiscoveredRestaurant(place, label, distanceLabel = '') {
+  const card = document.createElement('article');
+  card.className = 'eat-card';
+
+  const sourceLabel = document.createElement('p');
+  sourceLabel.className = 'restaurant-label';
+  sourceLabel.textContent = label;
+  const title = document.createElement('h3');
+  title.className = 'eat-spot-name';
+  title.textContent = place.name;
+  card.append(sourceLabel, title);
+
+  const description = [place.address, distanceLabel].filter(Boolean).join(' · ');
+  if (description) {
+    const meta = document.createElement('p');
+    meta.className = 'eat-spot-meta';
+    meta.textContent = description;
+    card.appendChild(meta);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'eat-actions-bar';
+  const map = document.createElement('a');
+  map.className = 'eat-action-chip';
+  map.href = buildGoogleMapsUrl(place);
+  map.target = '_blank';
+  map.rel = 'noopener noreferrer';
+  map.textContent = 'Mở bản đồ';
+  actions.appendChild(map);
+
+  const source = document.createElement('a');
+  source.className = 'restaurant-source';
+  source.href = 'https://www.openstreetmap.org/copyright';
+  source.target = '_blank';
+  source.rel = 'noopener noreferrer';
+  source.textContent = '© OpenStreetMap contributors';
+  card.append(actions, source);
+
+  return { card, actions };
+}
+
+function renderDailyRestaurant() {
+  if (state.districtFilter || state.onlyLiked) return null;
+  loadRestaurantCatalog();
+
+  const place = pickDailyRestaurant(state.restaurantCatalog);
+  if (!place) return null;
+
+  const { card, actions } = buildDiscoveredRestaurant(place, 'Gợi ý hôm nay');
+  card.classList.add('daily-restaurant-card');
+  const discover = document.createElement('button');
+  discover.type = 'button';
+  discover.className = 'eat-action-chip';
+  discover.textContent = 'Khám phá quanh đây';
+  discover.addEventListener('click', () => openEatTodayModal('nearby'));
+  actions.appendChild(discover);
+  return card;
+}
+
+function renderNearbyRestaurants() {
+  el.eatTodayAreaSelect.options[0].hidden = !state.userCoords;
+  el.eatTodayAreaSelect.options[0].disabled = !state.userCoords;
+  el.eatTodayAreaSelect.value = state.eatTodayArea;
+  el.eatTodayGpsBtn.hidden = !navigator.geolocation;
+  el.eatTodayGpsBtn.disabled = state.eatTodayLoadingGps;
+  el.eatTodayGpsBtn.textContent = state.eatTodayLoadingGps ? 'Đang lấy vị trí…' : 'Gần tôi';
+
+  if (state.restaurantCatalogStatus === 'loading') {
+    el.eatTodayBody.appendChild(createLoadingBox('Đang tải quán quanh đây...'));
+    return;
+  }
+
+  if (state.restaurantCatalogStatus === 'error') {
+    const feedback = document.createElement('div');
+    feedback.className = 'eat-card';
+    const message = document.createElement('p');
+    message.className = 'eat-spot-meta';
+    message.setAttribute('role', 'status');
+    message.textContent = 'Chưa tải được danh sách quán.';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'eat-action-chip';
+    retry.textContent = 'Thử tải lại';
+    retry.addEventListener('click', () => {
+      loadRestaurantCatalog({ retry: true });
+      renderEatTodayModal();
+    });
+    feedback.append(message, retry);
+    el.eatTodayBody.appendChild(feedback);
+    return;
+  }
+
+  const approximate = Boolean(state.eatTodayArea);
+  const center = approximate ? getDistrictCentroid(state.eatTodayArea) : state.userCoords;
+  const closeResults = findNearbyRestaurants(state.restaurantCatalog, center, { approximate });
+  const results = closeResults.length
+    ? closeResults
+    : findNearbyRestaurants(state.restaurantCatalog, center, { approximate, radiusKm: 8 });
+  if (!results.length) {
+    const empty = document.createElement('p');
+    empty.className = 'comment-empty';
+    empty.setAttribute('role', 'status');
+    empty.textContent = 'Chưa có quán quanh đây. Bạn thử chọn khu vực khác nhé.';
+    el.eatTodayBody.appendChild(empty);
+    return;
+  }
+
+  state.eatTodayIdx %= results.length;
+  const { place, distanceLabel } = results[state.eatTodayIdx];
+  const distance = approximate ? `${distanceLabel} từ tâm khu vực` : `${distanceLabel} từ vị trí của bạn`;
+  const label = closeResults.length ? 'Quán gần đây' : 'Quán trong bán kính 8 km';
+  const { card, actions } = buildDiscoveredRestaurant(place, label, distance);
+  if (results.length > 1) {
+    const next = document.createElement('button');
+    next.dataset.nextRestaurant = '';
+    next.type = 'button';
+    next.className = 'eat-action-chip';
+    next.textContent = 'Đổi quán';
+    next.addEventListener('click', () => {
+      state.eatTodayIdx = (state.eatTodayIdx + 1) % results.length;
+      renderEatTodayModal();
+      el.eatTodayBody.querySelector('[data-next-restaurant]')?.focus({ preventScroll: true });
+    });
+    actions.appendChild(next);
+  }
+  el.eatTodayBody.appendChild(card);
+}
+
 function renderEatTodayModal() {
   if (el.eatTodayModal.classList.contains('hidden')) return;
-  state.eatTodayItems = rankSpotsForEatToday(state.spots, state.userCoords);
-
+  const discovering = state.eatTodayMode === 'nearby';
+  el.eatTodayGroupBtn.setAttribute('aria-pressed', String(!discovering));
+  el.eatTodayDiscoverBtn.setAttribute('aria-pressed', String(discovering));
+  el.eatTodayAreaRow.classList.toggle('hidden', !discovering);
   el.eatTodayStatus.replaceChildren();
+  el.eatTodayBody.replaceChildren();
+  if (discovering) {
+    el.eatTodayStatus.classList.add('hidden');
+    renderNearbyRestaurants();
+    return;
+  }
+
+  state.eatTodayItems = rankSpotsForEatToday(state.spots, state.userCoords);
   if (state.eatTodayLoadingGps) {
     const loading = document.createElement('span');
     loading.className = 'eat-status-pill';
@@ -838,13 +1008,12 @@ function renderEatTodayModal() {
       gpsBtn.type = 'button';
       gpsBtn.className = 'subtle-btn';
       gpsBtn.textContent = '📍 Tìm gần tôi';
-      gpsBtn.addEventListener('click', requestUserLocationForEatToday);
+      gpsBtn.addEventListener('click', () => requestUserLocationForEatToday());
       el.eatTodayStatus.appendChild(gpsBtn);
     }
   }
   el.eatTodayStatus.classList.toggle('hidden', el.eatTodayStatus.childElementCount === 0);
 
-  el.eatTodayBody.replaceChildren();
   if (state.isLoadingSpots) {
     el.eatTodayBody.appendChild(createLoadingBox('Đang tải danh sách quán...'));
     return;
@@ -2253,9 +2422,11 @@ function buildPostCard(spot) {
 function renderFeed() {
   el.feedList.replaceChildren();
   renderActiveFilterBar();
+  const dailyRestaurant = renderDailyRestaurant();
 
   if (state.isLoadingSpots) {
     el.feedList.appendChild(createLoadingBox('Đang tải danh sách quán...'));
+    if (dailyRestaurant) el.feedList.appendChild(dailyRestaurant);
     return;
   }
 
@@ -2296,13 +2467,15 @@ function renderFeed() {
       empty.appendChild(cta);
     }
 
+    if (dailyRestaurant) el.feedList.appendChild(dailyRestaurant);
     el.feedList.appendChild(empty);
     return;
   }
 
-  for (const spot of visible) {
+  visible.forEach((spot, index) => {
     el.feedList.appendChild(buildPostCard(spot));
-  }
+    if (index === 0 && dailyRestaurant) el.feedList.appendChild(dailyRestaurant);
+  });
 }
 
 function renderDistrictBoard() {
@@ -3898,6 +4071,17 @@ function wireEvents() {
   });
 
   // Eat Today Nearby Recommender Sheet
+  el.eatTodayGroupBtn.addEventListener('click', () => setEatTodayMode('group'));
+  el.eatTodayDiscoverBtn.addEventListener('click', () => setEatTodayMode('nearby'));
+  for (const { value } of DISTRICTS) {
+    if (getDistrictCentroid(value)) el.eatTodayAreaSelect.add(new Option(value, value));
+  }
+  el.eatTodayAreaSelect.addEventListener('change', () => {
+    state.eatTodayArea = el.eatTodayAreaSelect.value;
+    state.eatTodayIdx = 0;
+    renderEatTodayModal();
+  });
+  el.eatTodayGpsBtn.addEventListener('click', () => requestUserLocationForEatToday({ discover: true }));
   el.closeEatTodayBtn.addEventListener('click', () => el.eatTodayModal.classList.add('hidden'));
   el.eatTodayModal.addEventListener('click', (e) => {
     if (e.target === el.eatTodayModal) el.eatTodayModal.classList.add('hidden');

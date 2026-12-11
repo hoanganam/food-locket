@@ -20,7 +20,7 @@
     <link rel="manifest" href="./manifest.json?v=27" />
     <link id="appFavicon" rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=27" />
     <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=27" />
-    <link rel="stylesheet" href="./styles.css?v=27" />
+    <link rel="stylesheet" href="./styles.css?v=28" />
   </head>
   <body>
     <main class="app">
@@ -440,6 +440,19 @@
           <div class="modal-title">Hôm nay ăn gì?</div>
           <button id="closeEatTodayBtn" class="close-btn" type="button">✕</button>
         </div>
+        <div class="eat-status-row eat-discovery-tabs" role="group" aria-label="Nguồn gợi ý">
+          <button id="eatTodayGroupBtn" class="subtle-btn" type="button" aria-pressed="true">Quán của nhóm</button>
+          <button id="eatTodayDiscoverBtn" class="subtle-btn" type="button" aria-pressed="false">Khám phá quanh đây</button>
+        </div>
+        <div id="eatTodayAreaRow" class="field hidden">
+          <label class="field-label" for="eatTodayAreaSelect">Khu vực tìm quán</label>
+          <div class="input-row restaurant-area">
+            <select id="eatTodayAreaSelect" class="soft-select">
+              <option value="">Vị trí của tôi</option>
+            </select>
+            <button id="eatTodayGpsBtn" class="subtle-btn" type="button">Gần tôi</button>
+          </div>
+        </div>
         <div id="eatTodayStatus" class="eat-status-row"></div>
         <div id="eatTodayBody"></div>
       </div>
@@ -496,6 +509,6 @@
       <img id="lightboxImg" class="lightbox-img" alt="Xem ảnh lớn" />
     </div>
 
-    <script type="module" src="./app.js?v=27"></script>
+    <script type="module" src="./app.js?v=28"></script>
   </body>
 </html>

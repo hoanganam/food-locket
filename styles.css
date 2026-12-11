@@ -2154,6 +2154,49 @@ body.toast-open #topbarNotifPill {
   min-height: 26px;
 }
 
+.eat-discovery-tabs .subtle-btn {
+  flex: 1;
+  min-height: 40px;
+}
+
+.eat-discovery-tabs [aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
+}
+
+.restaurant-area select {
+  min-width: 0;
+  appearance: auto;
+  -webkit-appearance: auto;
+  padding-right: 14px;
+}
+
+.restaurant-area button {
+  flex-shrink: 0;
+}
+
+.daily-restaurant-card {
+  margin: 0 12px;
+  padding: 14px;
+  border: 1px solid rgba(17, 17, 19, 0.12);
+  border-radius: 18px;
+}
+
+.restaurant-label,
+.restaurant-source {
+  margin: 0;
+  color: var(--muted-2);
+  font-size: 12px;
+}
+
+.restaurant-label {
+  font-weight: 700;
+}
+
+.restaurant-source {
+  align-self: flex-start;
+}
+
 .eat-status-pill {
   display: inline-flex;
   align-items: center;
