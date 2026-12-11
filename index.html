@@ -11,10 +11,10 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#ffffff" />
     <title>Food Locket — Quán ngon theo quận</title>
-    <link rel="manifest" href="./manifest.json?v=16" />
-    <link id="appFavicon" rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=16" />
-    <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=16" />
-    <link rel="stylesheet" href="./styles.css?v=16" />
+    <link rel="manifest" href="./manifest.json?v=17" />
+    <link id="appFavicon" rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=17" />
+    <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=17" />
+    <link rel="stylesheet" href="./styles.css?v=17" />
   </head>
   <body>
     <main class="app">
@@ -28,11 +28,21 @@
           </svg>
         </button>
 
-        <button id="brandResetBtn" class="brand-mark" type="button" aria-label="Food Locket">
-          <svg viewBox="0 0 28 28" fill="currentColor">
-            <path d="M14 1.5l2.5 6.4 6.2-3.1-1.9 6.6 6.7 1.8-5.7 3.9 3.6 5.9-6.8-.9-1.1 6.7-3.5-5.9-6.2 3.1 1.9-6.6-6.7-1.8 5.7-3.9-3.6-5.9 6.8.9L14 1.5z" />
-          </svg>
-        </button>
+        <div class="topbar-center">
+          <button id="brandResetBtn" class="brand-mark" type="button" aria-label="Food Locket">
+            <svg viewBox="0 0 28 28" fill="currentColor">
+              <path d="M14 1.5l2.5 6.4 6.2-3.1-1.9 6.6 6.7 1.8-5.7 3.9 3.6 5.9-6.8-.9-1.1 6.7-3.5-5.9-6.2 3.1 1.9-6.6-6.7-1.8 5.7-3.9-3.6-5.9 6.8.9L14 1.5z" />
+            </svg>
+          </button>
+
+          <button id="topbarNotifPill" class="topbar-notif-pill hidden" type="button" aria-label="Xem thông báo mới">
+            <span id="topbarNotifSlide" class="topbar-notif-slide">
+              <span id="topbarNotifAvatar" class="topbar-notif-avatar"></span>
+              <span id="topbarNotifText" class="topbar-notif-text"></span>
+              <span id="topbarNotifIcon" class="topbar-notif-icon"></span>
+            </span>
+          </button>
+        </div>
 
         <button id="notifTopBtn" class="icon-circle" type="button" aria-label="Thông báo">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -426,6 +436,6 @@
       <img id="lightboxImg" class="lightbox-img" alt="Xem ảnh lớn" />
     </div>
 
-    <script type="module" src="./app.js?v=16"></script>
+    <script type="module" src="./app.js?v=17"></script>
   </body>
 </html>

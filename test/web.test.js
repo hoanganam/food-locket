@@ -14,6 +14,7 @@ import {
   extractMentionsFromText,
   filterMentionCandidates,
   formatPhotonSuggestion,
+  formatTopbarNotifSummary,
   getActiveMentionQuery,
   getCommentPhotoPreview,
   getSpotPhotos,
@@ -401,6 +402,24 @@ test('mention autocomplete, extraction, highlighting, and notification payloads 
   assert.equal(commentPlain.length, 1);
   assert.equal(commentPlain[0].data.type, 'comment');
   assert.equal(commentPlain[0].data.text, 'Đã gửi 1 ảnh');
+
+  // Compact topbar Dynamic Island notification pill summaries
+  assert.deepEqual(
+    formatTopbarNotifSummary({ type: 'like', spotName: 'Hadilao' }, 'cục hoa lê'),
+    { text: 'cục hoa lê thích Hadilao', icon: '♥', kind: 'like' }
+  );
+  assert.deepEqual(
+    formatTopbarNotifSummary({ type: 'mention', spotName: 'Phở Lý Quốc Sư' }, 'Minh'),
+    { text: 'Minh tag bạn · Phở Lý Quốc Sư', icon: '@', kind: 'mention' }
+  );
+  assert.deepEqual(
+    formatTopbarNotifSummary({ type: 'comment', text: 'Đã gửi 1 ảnh', spotName: 'Hadilao' }, 'Minh'),
+    { text: 'Minh gửi ảnh · Hadilao', icon: '📷', kind: 'comment' }
+  );
+  assert.deepEqual(
+    formatTopbarNotifSummary({ type: 'comment', text: 'Quán này ngon xỉu', spotName: 'Hadilao' }, 'Minh'),
+    { text: 'Minh: Quán này ngon xỉu', icon: '💬', kind: 'comment' }
+  );
 });
 
 test('formatPhotonSuggestion and dedupePlaceSuggestions normalize places and auto-resolve TP.HCM districts', () => {
@@ -492,6 +511,7 @@ test('all static entry files exist, index.html has valid unique structure and hi
   assert.equal((html.match(/id="districtSelect"/g) || []).length, 1);
   assert.equal((html.match(/id="districtChips"/g) || []).length, 0);
   assert.equal((html.match(/id="notifTopBtn"/g) || []).length, 1);
+  assert.equal((html.match(/id="topbarNotifPill"/g) || []).length, 1);
   assert.equal((html.match(/id="notifModal"/g) || []).length, 1);
   assert.equal((html.match(/id="mentionMenu"/g) || []).length, 1);
   assert.equal((html.match(/id="shareTopBtn"/g) || []).length, 0);

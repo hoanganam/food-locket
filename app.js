@@ -8,6 +8,7 @@ import {
   extractMentionsFromText,
   filterMentionCandidates,
   formatPhotonSuggestion,
+  formatTopbarNotifSummary,
   getActiveMentionQuery,
   getCommentPhotoPreview,
   getSpotPhotos,
@@ -18,11 +19,12 @@ import {
   tokenizeCommentMentions,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=16';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=16';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=16';
+} from './config-utils.js?v=17';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=17';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=17';
 
-const DEFAULT_APP_ICON_URL = './icon-180.png?v=16';
+const DEFAULT_APP_ICON_URL = './icon-180.png?v=17';
+const TOPBAR_NOTIF_ROTATE_MS = 700;
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';
@@ -83,6 +85,9 @@ const state = {
   comments: [],
   commentsBySpot: new Map(),
   notifications: [],
+  topbarNotifIdx: 0,
+  topbarNotifTimer: null,
+  topbarNotifWasVisible: false,
   activeTab: 'feed',
   districtFilter: '',
   onlyLiked: false,
@@ -106,6 +111,11 @@ const state = {
 const el = {
   menuDistrictBtn: document.getElementById('menuDistrictBtn'),
   brandResetBtn: document.getElementById('brandResetBtn'),
+  topbarNotifPill: document.getElementById('topbarNotifPill'),
+  topbarNotifSlide: document.getElementById('topbarNotifSlide'),
+  topbarNotifAvatar: document.getElementById('topbarNotifAvatar'),
+  topbarNotifText: document.getElementById('topbarNotifText'),
+  topbarNotifIcon: document.getElementById('topbarNotifIcon'),
   notifTopBtn: document.getElementById('notifTopBtn'),
   notifBadge: document.getElementById('notifBadge'),
   storyStrip: document.getElementById('storyStrip'),
@@ -825,6 +835,73 @@ function resolveSpotOwnerPin(spot) {
   );
 }
 
+function renderTopbarNotifSlide(notif, { animateHop = false } = {}) {
+  if (!notif) return;
+  const senderProfile = state.profilesByPin.get(notif.fromPin);
+  const senderName = senderProfile?.name || notif.fromName || 'Bạn bè';
+  const senderAvatar = sanitizeAvatarData(senderProfile?.avatar || '');
+  const summary = formatTopbarNotifSummary(notif, senderName);
+
+  renderAvatarBox(el.topbarNotifAvatar, senderAvatar, senderName);
+  el.topbarNotifText.textContent = summary.text;
+  el.topbarNotifIcon.className = `topbar-notif-icon ${summary.kind}`;
+  el.topbarNotifIcon.textContent = summary.icon;
+
+  if (animateHop) {
+    el.topbarNotifSlide.classList.remove('hop');
+    void el.topbarNotifSlide.offsetWidth;
+    el.topbarNotifSlide.classList.add('hop');
+  }
+}
+
+function stopTopbarNotifTimer() {
+  if (state.topbarNotifTimer) {
+    clearInterval(state.topbarNotifTimer);
+    state.topbarNotifTimer = null;
+  }
+}
+
+function syncTopbarNotifTicker() {
+  const unread = state.notifications.filter((n) => !n.read);
+  if (!unread.length) {
+    stopTopbarNotifTimer();
+    state.topbarNotifIdx = 0;
+    state.topbarNotifWasVisible = false;
+    el.topbarNotifPill.classList.add('hidden');
+    el.brandResetBtn.classList.remove('hidden');
+    return;
+  }
+
+  el.brandResetBtn.classList.add('hidden');
+  if (!state.topbarNotifWasVisible) {
+    state.topbarNotifWasVisible = true;
+    state.topbarNotifIdx = 0;
+    el.topbarNotifPill.classList.remove('hidden');
+  } else {
+    el.topbarNotifPill.classList.remove('hidden');
+    state.topbarNotifIdx = state.topbarNotifIdx % unread.length;
+  }
+
+  renderTopbarNotifSlide(unread[state.topbarNotifIdx], { animateHop: false });
+
+  if (unread.length > 1) {
+    if (!state.topbarNotifTimer) {
+      state.topbarNotifTimer = setInterval(() => {
+        if (document.hidden) return;
+        const currentUnread = state.notifications.filter((n) => !n.read);
+        if (currentUnread.length <= 1) {
+          stopTopbarNotifTimer();
+          return;
+        }
+        state.topbarNotifIdx = (state.topbarNotifIdx + 1) % currentUnread.length;
+        renderTopbarNotifSlide(currentUnread[state.topbarNotifIdx], { animateHop: true });
+      }, TOPBAR_NOTIF_ROTATE_MS);
+    }
+  } else {
+    stopTopbarNotifTimer();
+  }
+}
+
 function updateNotifBadge() {
   const unreadCount = state.notifications.filter((n) => !n.read).length;
   if (unreadCount > 0) {
@@ -837,6 +914,7 @@ function updateNotifBadge() {
   if (el.markAllReadBtn) {
     el.markAllReadBtn.classList.toggle('hidden', unreadCount === 0);
   }
+  syncTopbarNotifTicker();
 }
 
 async function markNotificationRead(notif) {
@@ -2977,6 +3055,15 @@ function wireEvents() {
     state.onlyLiked = false;
     switchTab('feed');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  el.topbarNotifPill.addEventListener('click', () => {
+    const unread = state.notifications.filter((n) => !n.read);
+    if (!unread.length) {
+      openNotifModal();
+      return;
+    }
+    const target = unread[state.topbarNotifIdx % unread.length];
+    handleNotifClick(target);
   });
   el.notifTopBtn.addEventListener('click', openNotifModal);
   el.closeNotifBtn.addEventListener('click', () => el.notifModal.classList.add('hidden'));

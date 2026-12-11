@@ -596,6 +596,47 @@ export function buildNotificationPayloads({
   return [];
 }
 
+/** Format a compact 1-line label and icon kind for the animated topbar notification pill. */
+export function formatTopbarNotifSummary(notif, senderName = '') {
+  const who = String(senderName || notif?.fromName || 'Bạn bè').trim();
+  const spotName = String(notif?.spotName || '').trim();
+  const text = String(notif?.text || '').trim();
+
+  if (notif?.type === 'like') {
+    return {
+      text: spotName ? `${who} thích ${spotName}` : `${who} vừa thả tim`,
+      icon: '♥',
+      kind: 'like',
+    };
+  }
+  if (notif?.type === 'mention') {
+    return {
+      text: spotName ? `${who} tag bạn · ${spotName}` : `${who} đã tag bạn`,
+      icon: '@',
+      kind: 'mention',
+    };
+  }
+  if (text === 'Đã gửi 1 ảnh') {
+    return {
+      text: spotName ? `${who} gửi ảnh · ${spotName}` : `${who} vừa gửi 1 ảnh`,
+      icon: '📷',
+      kind: 'comment',
+    };
+  }
+  if (text) {
+    return {
+      text: `${who}: ${text}`,
+      icon: '💬',
+      kind: 'comment',
+    };
+  }
+  return {
+    text: spotName ? `${who} bình luận · ${spotName}` : `${who} vừa bình luận`,
+    icon: '💬',
+    kind: 'comment',
+  };
+}
+
 function normalizeSuggestionKey(text) {
   return String(text || '')
     .toLowerCase()

@@ -60,6 +60,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 4px 18px 14px;
   position: sticky;
   top: 0;
@@ -69,9 +70,19 @@ body {
   -webkit-backdrop-filter: blur(18px);
 }
 
+.topbar-center {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .icon-circle {
   width: 44px;
   height: 44px;
+  flex-shrink: 0;
   border-radius: 999px;
   border: 0;
   background: var(--surface);
@@ -1808,6 +1819,118 @@ body {
 }
 
 /* Notification Bell Badge & Inbox Sheet */
+@keyframes notifIslandPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.76) translateY(-4px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.04) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes notifHopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(11px) scale(0.92);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.topbar-notif-pill {
+  max-width: 100%;
+  height: 38px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #ffffff;
+  padding: 0 10px 0 6px;
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(17, 17, 19, 0.2);
+  animation: notifIslandPop 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  transition: transform 0.14s ease;
+}
+
+.topbar-notif-pill:active {
+  transform: scale(0.95);
+}
+
+.topbar-notif-slide {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.topbar-notif-slide.hop {
+  animation: notifHopIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.topbar-notif-avatar {
+  width: 25px;
+  height: 25px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+}
+
+.topbar-notif-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.01em;
+}
+
+.topbar-notif-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.topbar-notif-icon.like {
+  background: #ff3b5c;
+}
+
+.topbar-notif-icon.mention {
+  background: #3b82f6;
+}
+
+.topbar-notif-icon.comment {
+  background: rgba(255, 255, 255, 0.2);
+}
+
 .notif-badge {
   position: absolute;
   top: 1px;
