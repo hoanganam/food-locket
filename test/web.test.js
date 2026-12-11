@@ -256,6 +256,16 @@ test('validateCommentInput and canDeleteComment enforce validation and ownership
   assert.match(validateCommentInput({}).error, /bài viết/i);
   assert.match(validateCommentInput({ spotId: 's1', text: '   ' }).error, /nội dung/i);
 
+  const photoOnly = validateCommentInput({
+    spotId: 's1',
+    text: '',
+    photoData: 'data:image/jpeg;base64,commentimg',
+    author: 'Minh',
+  });
+  assert.equal(photoOnly.error, undefined);
+  assert.equal(photoOnly.data.text, '📷');
+  assert.equal(photoOnly.data.photoData, 'data:image/jpeg;base64,commentimg');
+
   const ok = validateCommentInput({
     spotId: 's1',
     text: '  Quán này ngon xỉu!  ',
@@ -353,6 +363,8 @@ test('all static entry files exist, index.html has valid unique structure and hi
   assert.equal((html.match(/id="noteInput"/g) || []).length, 1);
   assert.equal((html.match(/id="addressInput"/g) || []).length, 1);
   assert.equal((html.match(/id="pinModal"/g) || []).length, 1);
+  assert.equal((html.match(/id="commentPhotoInput"/g) || []).length, 1);
+  assert.equal((html.match(/id="photoLightbox"/g) || []).length, 1);
 
   const appJs = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
   assert.match(appJs, /Đang tải/);

@@ -14,6 +14,7 @@ const CONFIG_KEYS = [
 ];
 
 const MAX_PHOTO_DATA_LENGTH = 340_000;
+const MAX_COMMENT_PHOTO_LENGTH = 220_000;
 const MAX_TOTAL_PHOTOS_LENGTH = 820_000;
 const MAX_AVATAR_DATA_LENGTH = 25_000;
 export const MAX_PHOTOS_PER_SPOT = 4;
@@ -276,9 +277,17 @@ export function canManageSpot(spot, { isLive, currentUid }) {
 }
 
 /** Validate a comment payload before writing to Firestore. */
-export function validateCommentInput({ spotId, text, author, authorPin, authorAvatar }) {
+export function validateCommentInput({
+  spotId,
+  text,
+  photoData,
+  author,
+  authorPin,
+  authorAvatar,
+}) {
   const cleanSpotId = String(spotId || '').trim().slice(0, 128);
   const cleanText = String(text || '').trim().slice(0, 300);
+  const cleanPhoto = String(photoData || '').trim();
   const cleanAuthor = String(author || '').trim().slice(0, 40) || 'Bạn ẩn danh';
   const cleanPin = normalizePin(authorPin);
   const cleanAvatar = sanitizeAvatarData(authorAvatar);
@@ -286,15 +295,22 @@ export function validateCommentInput({ spotId, text, author, authorPin, authorAv
   if (!cleanSpotId) {
     return { error: 'Không tìm thấy bài viết để bình luận.' };
   }
-  if (!cleanText) {
-    return { error: 'Bạn nhập nội dung bình luận nhé.' };
+  if (cleanPhoto && (!cleanPhoto.startsWith('data:image/') || cleanPhoto.length > MAX_COMMENT_PHOTO_LENGTH)) {
+    return { error: 'Ảnh bình luận không hợp lệ hoặc quá lớn, bạn thử chọn ảnh khác nhé.' };
+  }
+  if (!cleanText && !cleanPhoto) {
+    return { error: 'Bạn nhập nội dung bình luận hoặc chọn ảnh nhé.' };
   }
 
   const data = {
     spotId: cleanSpotId,
-    text: cleanText,
+    text: cleanText || '📷',
     author: cleanAuthor,
   };
+
+  if (cleanPhoto) {
+    data.photoData = cleanPhoto;
+  }
 
   if (cleanAvatar) {
     data.authorAvatar = cleanAvatar;

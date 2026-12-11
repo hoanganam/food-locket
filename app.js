@@ -12,9 +12,9 @@ import {
   sanitizeAvatarData,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=9';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=9';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=9';
+} from './config-utils.js?v=10';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=10';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=10';
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';
@@ -77,6 +77,7 @@ const state = {
   selectedDistrict: '',
   editingSpotId: null,
   activeCommentSpotId: null,
+  commentPhotoData: '',
   coords: null,
   photos: [],
   activePhotoIdx: 0,
@@ -110,6 +111,7 @@ const el = {
   galleryInput: document.getElementById('galleryInput'),
   avatarInput: document.getElementById('avatarInput'),
   pinAvatarInput: document.getElementById('pinAvatarInput'),
+  commentPhotoInput: document.getElementById('commentPhotoInput'),
   captureModal: document.getElementById('captureModal'),
   captureModalTitle: document.getElementById('captureModalTitle'),
   closeCaptureBtn: document.getElementById('closeCaptureBtn'),
@@ -137,6 +139,11 @@ const el = {
   closeCommentsBtn: document.getElementById('closeCommentsBtn'),
   commentsList: document.getElementById('commentsList'),
   commentForm: document.getElementById('commentForm'),
+  commentPhotoBtn: document.getElementById('commentPhotoBtn'),
+  commentPhotoPreviewWrap: document.getElementById('commentPhotoPreviewWrap'),
+  commentPhotoPreviewImg: document.getElementById('commentPhotoPreviewImg'),
+  commentPhotoStatus: document.getElementById('commentPhotoStatus'),
+  removeCommentPhotoBtn: document.getElementById('removeCommentPhotoBtn'),
   commentTextInput: document.getElementById('commentTextInput'),
   commentSendBtn: document.getElementById('commentSendBtn'),
   pinModal: document.getElementById('pinModal'),
@@ -174,6 +181,8 @@ const el = {
   closeDetailBtn: document.getElementById('closeDetailBtn'),
   detailTitle: document.getElementById('detailTitle'),
   detailContent: document.getElementById('detailContent'),
+  photoLightbox: document.getElementById('photoLightbox'),
+  lightboxImg: document.getElementById('lightboxImg'),
 };
 
 let toastTimer = null;
@@ -504,9 +513,43 @@ async function shareSpot(spot) {
   }
 }
 
+function openPhotoLightbox(src) {
+  if (!src || !src.startsWith('data:image/')) return;
+  el.lightboxImg.src = src;
+  el.photoLightbox.classList.remove('hidden');
+}
+
+function resetCommentPhoto() {
+  state.commentPhotoData = '';
+  el.commentPhotoInput.value = '';
+  el.commentPhotoPreviewImg.src = '';
+  el.commentPhotoPreviewWrap.classList.add('hidden');
+  el.commentPhotoStatus.textContent = 'Đã chọn ảnh';
+}
+
+async function handleCommentPhotoSelected(file) {
+  if (!file) return;
+  el.commentPhotoStatus.textContent = 'Đang tải ảnh...';
+  el.commentPhotoPreviewWrap.classList.remove('hidden');
+  el.commentPhotoBtn.disabled = true;
+  try {
+    const { dataUrl } = await compressPhotoForFirestore(file);
+    state.commentPhotoData = dataUrl;
+    el.commentPhotoPreviewImg.src = dataUrl;
+    el.commentPhotoStatus.textContent = 'Đã chọn ảnh';
+  } catch (err) {
+    resetCommentPhoto();
+    showToast(err.message || 'Không đọc được ảnh này, bạn thử chọn ảnh khác nhé');
+  } finally {
+    el.commentPhotoBtn.disabled = false;
+    el.commentPhotoInput.value = '';
+  }
+}
+
 function openCommentsModal(spot) {
   state.activeCommentSpotId = spot.id;
   el.commentTextInput.value = '';
+  resetCommentPhoto();
   renderCommentsModal();
   el.commentsModal.classList.remove('hidden');
 }
@@ -570,12 +613,23 @@ function renderCommentsModal() {
       meta.appendChild(delBtn);
     }
 
-    const text = document.createElement('p');
-    text.className = 'comment-text';
-    text.textContent = comment.text;
-
     bubble.appendChild(meta);
-    bubble.appendChild(text);
+    const hasPhoto = Boolean(comment.photoData && comment.photoData.startsWith('data:image/'));
+    if (comment.text && !(hasPhoto && comment.text === '📷')) {
+      const text = document.createElement('p');
+      text.className = 'comment-text';
+      text.textContent = comment.text;
+      bubble.appendChild(text);
+    }
+    if (hasPhoto) {
+      const photoImg = document.createElement('img');
+      photoImg.className = 'comment-photo-img';
+      photoImg.src = comment.photoData;
+      photoImg.alt = 'Ảnh bình luận';
+      photoImg.loading = 'lazy';
+      photoImg.addEventListener('click', () => openPhotoLightbox(comment.photoData));
+      bubble.appendChild(photoImg);
+    }
     row.appendChild(avatar);
     row.appendChild(bubble);
     el.commentsList.appendChild(row);
@@ -909,7 +963,12 @@ function buildPostCard(spot) {
     who.className = 'comment-preview-author';
     who.textContent = resolveAuthorInfo(latest).name || 'Bạn ẩn danh';
     const body = document.createElement('span');
-    body.textContent = latest.text;
+    body.textContent =
+      latest.photoData && latest.text === '📷'
+        ? 'Đã gửi 1 ảnh'
+        : latest.photoData
+          ? `${latest.text} 📷`
+          : latest.text;
     line.appendChild(who);
     line.appendChild(body);
     previewBtn.appendChild(line);
@@ -2141,6 +2200,10 @@ async function connectBackend() {
             id: docSnap.id,
             spotId: d.spotId || '',
             text: d.text || '',
+            photoData:
+              typeof d.photoData === 'string' && d.photoData.startsWith('data:image/')
+                ? d.photoData
+                : '',
             author: d.author || 'Bạn ẩn danh',
             authorPin: normalizePin(d.authorPin || ''),
             authorAvatar: sanitizeAvatarData(d.authorAvatar),
@@ -2280,13 +2343,24 @@ function wireEvents() {
   // Comments Sheet
   el.closeCommentsBtn.addEventListener('click', () => {
     state.activeCommentSpotId = null;
+    resetCommentPhoto();
     el.commentsModal.classList.add('hidden');
   });
   el.commentsModal.addEventListener('click', (e) => {
     if (e.target === el.commentsModal) {
       state.activeCommentSpotId = null;
+      resetCommentPhoto();
       el.commentsModal.classList.add('hidden');
     }
+  });
+  el.commentPhotoBtn.addEventListener('click', () => el.commentPhotoInput.click());
+  el.commentPhotoInput.addEventListener('change', (e) =>
+    handleCommentPhotoSelected(e.target.files?.[0])
+  );
+  el.removeCommentPhotoBtn.addEventListener('click', resetCommentPhoto);
+  el.photoLightbox.addEventListener('click', () => {
+    el.photoLightbox.classList.add('hidden');
+    el.lightboxImg.src = '';
   });
   el.commentForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2303,6 +2377,7 @@ function wireEvents() {
     const validated = validateCommentInput({
       spotId: state.activeCommentSpotId,
       text: el.commentTextInput.value,
+      photoData: state.commentPhotoData,
       author: getAuthorName(),
       authorPin: getAccountPin(),
       authorAvatar: getAuthorAvatar(),
@@ -2341,6 +2416,7 @@ function wireEvents() {
         renderAll();
       }
       el.commentTextInput.value = '';
+      resetCommentPhoto();
       showToast('Đã gửi bình luận thành công!', 'success');
     } catch {
       showToast('Gửi bình luận chưa thành công, bạn thử lại nhé');
