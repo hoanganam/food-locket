@@ -10,6 +10,16 @@ const CONFIG_KEYS = [
 ];
 
 const MAX_PHOTO_DATA_LENGTH = 340_000;
+const MAX_AVATAR_DATA_LENGTH = 25_000;
+
+/** Validate an optional profile avatar data URL (small square image). */
+export function sanitizeAvatarData(avatarData) {
+  const clean = String(avatarData || '').trim();
+  if (!clean || !clean.startsWith('data:image/') || clean.length > MAX_AVATAR_DATA_LENGTH) {
+    return '';
+  }
+  return clean;
+}
 
 /** Check whether a Firebase config object has the required fields to initialize Firestore. */
 export function isValidFirebaseConfig(cfg) {
@@ -82,12 +92,22 @@ export function decodeConfigHash(token) {
 }
 
 /** Validate a Food Locket spot payload before writing to Firestore. */
-export function validateSpotInput({ name, address, district, photoData, author, lat, lng }) {
+export function validateSpotInput({
+  name,
+  address,
+  district,
+  photoData,
+  author,
+  authorAvatar,
+  lat,
+  lng,
+}) {
   const cleanName = String(name || '').trim().slice(0, 120);
   const cleanAddress = String(address || '').trim().slice(0, 240);
   const cleanDistrict = String(district || '').trim();
   const cleanAuthor = String(author || '').trim().slice(0, 40) || 'Ẩn danh';
   const cleanPhoto = String(photoData || '').trim();
+  const cleanAvatar = sanitizeAvatarData(authorAvatar);
 
   if (!cleanPhoto || !cleanPhoto.startsWith('data:image/')) {
     return { error: 'Bạn nhớ chụp hoặc chọn 1 tấm ảnh quán / món ăn nhé.' };
@@ -112,6 +132,10 @@ export function validateSpotInput({ name, address, district, photoData, author, 
     author: cleanAuthor,
     photoData: cleanPhoto,
   };
+
+  if (cleanAvatar) {
+    data.authorAvatar = cleanAvatar;
+  }
 
   if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
     data.lat = Number(lat.toFixed(6));
@@ -183,10 +207,11 @@ export function canManageSpot(spot, { isLive, currentUid }) {
 }
 
 /** Validate a comment payload before writing to Firestore. */
-export function validateCommentInput({ spotId, text, author }) {
+export function validateCommentInput({ spotId, text, author, authorAvatar }) {
   const cleanSpotId = String(spotId || '').trim().slice(0, 128);
   const cleanText = String(text || '').trim().slice(0, 300);
   const cleanAuthor = String(author || '').trim().slice(0, 40) || 'Bạn ẩn danh';
+  const cleanAvatar = sanitizeAvatarData(authorAvatar);
 
   if (!cleanSpotId) {
     return { error: 'Không tìm thấy bài viết để bình luận.' };
@@ -195,13 +220,17 @@ export function validateCommentInput({ spotId, text, author }) {
     return { error: 'Bạn nhập nội dung bình luận nhé.' };
   }
 
-  return {
-    data: {
-      spotId: cleanSpotId,
-      text: cleanText,
-      author: cleanAuthor,
-    },
+  const data = {
+    spotId: cleanSpotId,
+    text: cleanText,
+    author: cleanAuthor,
   };
+
+  if (cleanAvatar) {
+    data.authorAvatar = cleanAvatar;
+  }
+
+  return { data };
 }
 
 /** Determine whether the current device/session can delete a comment. */

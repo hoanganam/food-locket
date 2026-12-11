@@ -102,8 +102,9 @@
         </button>
       </div>
 
-      <button id="dockProfileBtn" class="dock-avatar-btn" type="button" aria-label="Tên của bạn & chia sẻ">
+      <button id="dockProfileBtn" class="dock-avatar-btn" type="button" aria-label="Hồ sơ & chia sẻ">
         <span id="dockAvatarInitial">F</span>
+        <img id="dockAvatarImg" class="avatar-fill hidden" alt="Ảnh đại diện" />
       </button>
     </nav>
 
@@ -113,6 +114,7 @@
     <!-- HIDDEN FILE INPUTS -->
     <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden />
     <input id="galleryInput" type="file" accept="image/*" hidden />
+    <input id="avatarInput" type="file" accept="image/*" hidden />
 
     <!-- CAPTURE / EDIT MODAL SHEET -->
     <div id="captureModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
@@ -237,6 +239,17 @@
         <div class="modal-head">
           <div class="modal-title">Hồ sơ &amp; Chia sẻ</div>
           <button id="closeProfileBtn" class="close-btn" type="button">✕</button>
+        </div>
+
+        <div class="profile-avatar-editor">
+          <button id="profileAvatarPreviewBtn" class="profile-avatar-circle" type="button" aria-label="Đổi ảnh đại diện">
+            <span id="profileAvatarInitial">F</span>
+            <img id="profileAvatarImg" class="avatar-fill hidden" alt="Ảnh đại diện" />
+          </button>
+          <div class="profile-avatar-actions">
+            <button id="changeAvatarBtn" class="subtle-btn" type="button">Đổi ảnh đại diện</button>
+            <button id="removeAvatarBtn" class="subtle-btn hidden" type="button">Xoá ảnh</button>
+          </div>
         </div>
 
         <div class="field">

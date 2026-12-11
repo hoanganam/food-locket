@@ -10,6 +10,7 @@ import {
   encodeConfigHash,
   isValidFirebaseConfig,
   parseFirebaseConfigInput,
+  sanitizeAvatarData,
   validateCommentInput,
   validateSpotInput,
 } from '../config-utils.js';
@@ -211,9 +212,23 @@ test('validateCommentInput and canDeleteComment enforce validation and ownership
   assert.match(validateCommentInput({}).error, /bài viết/i);
   assert.match(validateCommentInput({ spotId: 's1', text: '   ' }).error, /nội dung/i);
 
-  const ok = validateCommentInput({ spotId: 's1', text: '  Quán này ngon xỉu!  ', author: '  An ' });
+  const ok = validateCommentInput({
+    spotId: 's1',
+    text: '  Quán này ngon xỉu!  ',
+    author: '  An ',
+    authorAvatar: 'data:image/jpeg;base64,tinyavatar',
+  });
   assert.equal(ok.error, undefined);
-  assert.deepEqual(ok.data, { spotId: 's1', text: 'Quán này ngon xỉu!', author: 'An' });
+  assert.deepEqual(ok.data, {
+    spotId: 's1',
+    text: 'Quán này ngon xỉu!',
+    author: 'An',
+    authorAvatar: 'data:image/jpeg;base64,tinyavatar',
+  });
+
+  assert.equal(sanitizeAvatarData('data:image/jpeg;base64,ok'), 'data:image/jpeg;base64,ok');
+  assert.equal(sanitizeAvatarData('javascript:alert(1)'), '');
+  assert.equal(sanitizeAvatarData(`data:image/jpeg;base64,${'a'.repeat(30000)}`), '');
 
   assert.equal(canDeleteComment({ ownerUid: 'u1' }, { isLive: true, currentUid: 'u1' }), true);
   assert.equal(canDeleteComment({ ownerUid: 'u1' }, { isLive: true, currentUid: 'u2' }), false);

@@ -3,6 +3,7 @@ import {
   canDeleteComment,
   canManageSpot,
   isValidFirebaseConfig,
+  sanitizeAvatarData,
   validateCommentInput,
   validateSpotInput,
 } from './config-utils.js';
@@ -12,6 +13,7 @@ import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js';
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';
 const STORAGE_AUTHOR_KEY = 'food_locket_author_v1';
+const STORAGE_AVATAR_KEY = 'food_locket_avatar_v1';
 const STORAGE_LIKES_KEY = 'food_locket_likes_v1';
 const FIREBASE_SDK_VERSION = '11.4.0';
 
@@ -85,9 +87,11 @@ const el = {
   dockExploreBtn: document.getElementById('dockExploreBtn'),
   dockProfileBtn: document.getElementById('dockProfileBtn'),
   dockAvatarInitial: document.getElementById('dockAvatarInitial'),
+  dockAvatarImg: document.getElementById('dockAvatarImg'),
   toast: document.getElementById('toast'),
   cameraInput: document.getElementById('cameraInput'),
   galleryInput: document.getElementById('galleryInput'),
+  avatarInput: document.getElementById('avatarInput'),
   captureModal: document.getElementById('captureModal'),
   captureModalTitle: document.getElementById('captureModalTitle'),
   closeCaptureBtn: document.getElementById('closeCaptureBtn'),
@@ -117,6 +121,11 @@ const el = {
   commentSendBtn: document.getElementById('commentSendBtn'),
   profileModal: document.getElementById('profileModal'),
   closeProfileBtn: document.getElementById('closeProfileBtn'),
+  profileAvatarPreviewBtn: document.getElementById('profileAvatarPreviewBtn'),
+  profileAvatarInitial: document.getElementById('profileAvatarInitial'),
+  profileAvatarImg: document.getElementById('profileAvatarImg'),
+  changeAvatarBtn: document.getElementById('changeAvatarBtn'),
+  removeAvatarBtn: document.getElementById('removeAvatarBtn'),
   authorInput: document.getElementById('authorInput'),
   copyLinkMenuBtn: document.getElementById('copyLinkMenuBtn'),
   toggleSavedFilterBtn: document.getElementById('toggleSavedFilterBtn'),
@@ -191,9 +200,57 @@ function setAuthorName(val) {
   updateAvatarBadge();
 }
 
+function getAuthorAvatar() {
+  return sanitizeAvatarData(localStorage.getItem(STORAGE_AVATAR_KEY) || '');
+}
+
+function setAuthorAvatar(dataUrl) {
+  const clean = sanitizeAvatarData(dataUrl);
+  if (clean) localStorage.setItem(STORAGE_AVATAR_KEY, clean);
+  else localStorage.removeItem(STORAGE_AVATAR_KEY);
+  updateAvatarBadge();
+}
+
 function updateAvatarBadge() {
   const name = getAuthorName();
-  el.dockAvatarInitial.textContent = name ? name.charAt(0).toUpperCase() : 'F';
+  const initial = name ? name.charAt(0).toUpperCase() : 'F';
+  const avatar = getAuthorAvatar();
+
+  el.dockAvatarInitial.textContent = initial;
+  el.profileAvatarInitial.textContent = initial;
+
+  if (avatar) {
+    el.dockAvatarImg.src = avatar;
+    el.dockAvatarImg.classList.remove('hidden');
+    el.dockAvatarInitial.classList.add('hidden');
+    el.profileAvatarImg.src = avatar;
+    el.profileAvatarImg.classList.remove('hidden');
+    el.profileAvatarInitial.classList.add('hidden');
+    el.removeAvatarBtn.classList.remove('hidden');
+  } else {
+    el.dockAvatarImg.src = '';
+    el.dockAvatarImg.classList.add('hidden');
+    el.dockAvatarInitial.classList.remove('hidden');
+    el.profileAvatarImg.src = '';
+    el.profileAvatarImg.classList.add('hidden');
+    el.profileAvatarInitial.classList.remove('hidden');
+    el.removeAvatarBtn.classList.add('hidden');
+  }
+}
+
+function fillAvatarElement(container, itemAvatar, ownerUid, fallbackLabel) {
+  container.replaceChildren();
+  const isOwn = Boolean(state.currentUid && ownerUid && ownerUid === state.currentUid);
+  const src = sanitizeAvatarData(isOwn ? getAuthorAvatar() || itemAvatar : itemAvatar);
+  if (src) {
+    const img = document.createElement('img');
+    img.className = 'avatar-fill';
+    img.src = src;
+    img.alt = fallbackLabel || 'Avatar';
+    container.appendChild(img);
+  } else {
+    container.textContent = getInitial(fallbackLabel);
+  }
 }
 
 function getShareUrl() {
@@ -394,7 +451,7 @@ function renderCommentsModal() {
 
     const avatar = document.createElement('div');
     avatar.className = 'comment-avatar';
-    avatar.textContent = getInitial(comment.author);
+    fillAvatarElement(avatar, comment.authorAvatar, comment.ownerUid, comment.author);
 
     const bubble = document.createElement('div');
     bubble.className = 'comment-bubble';
@@ -550,7 +607,7 @@ function buildPostCard(spot) {
 
   const avatar = document.createElement('div');
   avatar.className = 'post-avatar';
-  avatar.textContent = getInitial(spot.author || spot.name);
+  fillAvatarElement(avatar, spot.authorAvatar, spot.ownerUid, spot.author || spot.name);
 
   const meta = document.createElement('div');
   meta.className = 'post-meta';
@@ -980,6 +1037,76 @@ async function compressPhotoForFirestore(file) {
   }
 }
 
+async function compressAvatarFile(file) {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = objectUrl;
+    });
+
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    const sx = Math.round((img.naturalWidth - side) / 2);
+    const sy = Math.round((img.naturalHeight - side) / 2);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    canvas.getContext('2d').drawImage(img, sx, sy, side, side, 0, 0, 128, 128);
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+    return sanitizeAvatarData(dataUrl);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+async function syncAvatarToOwnSpots(avatarData) {
+  if (!state.db || !state.firestoreApi || !state.currentUid) return;
+  const ownSpots = state.spots.filter((s) => s.ownerUid && s.ownerUid === state.currentUid);
+  if (!ownSpots.length) return;
+
+  try {
+    const uid = await ensureSignedIn();
+    if (!uid) return;
+    await Promise.allSettled(
+      ownSpots.slice(0, 15).map((spot) =>
+        state.firestoreApi.updateDoc(state.firestoreApi.doc(state.db, 'spots', spot.id), {
+          authorAvatar: avatarData || '',
+          ownerUid: uid,
+        })
+      )
+    );
+  } catch {
+    // Non-blocking background sync
+  }
+}
+
+async function handleAvatarSelected(file) {
+  if (!file) return;
+  el.changeAvatarBtn.disabled = true;
+  el.changeAvatarBtn.textContent = 'Đang tải ảnh...';
+  try {
+    const compressed = await compressAvatarFile(file);
+    if (!compressed) {
+      showToast('Không đọc được ảnh đại diện, bạn thử chọn ảnh khác nhé');
+      return;
+    }
+    setAuthorAvatar(compressed);
+    renderAll();
+    showToast('Đã cập nhật ảnh đại diện thành công!', 'success');
+    syncAvatarToOwnSpots(compressed);
+  } catch {
+    showToast('Không đọc được ảnh đại diện, bạn thử lại nhé');
+  } finally {
+    el.changeAvatarBtn.disabled = false;
+    el.changeAvatarBtn.textContent = 'Đổi ảnh đại diện';
+    el.avatarInput.value = '';
+  }
+}
+
 async function handleFileSelected(file) {
   if (!file) return;
   el.formError.classList.add('hidden');
@@ -1182,6 +1309,7 @@ async function connectBackend() {
             address: d.address || '',
             district: d.district || 'Khu vực khác',
             author: d.author || 'Ẩn danh',
+            authorAvatar: sanitizeAvatarData(d.authorAvatar),
             ownerUid: d.ownerUid || '',
             lat: typeof d.lat === 'number' ? d.lat : null,
             lng: typeof d.lng === 'number' ? d.lng : null,
@@ -1216,6 +1344,7 @@ async function connectBackend() {
             spotId: d.spotId || '',
             text: d.text || '',
             author: d.author || 'Bạn ẩn danh',
+            authorAvatar: sanitizeAvatarData(d.authorAvatar),
             ownerUid: d.ownerUid || '',
             createdAtMs: ts,
           };
@@ -1336,6 +1465,7 @@ function wireEvents() {
       spotId: state.activeCommentSpotId,
       text: el.commentTextInput.value,
       author: getAuthorName(),
+      authorAvatar: getAuthorAvatar(),
     });
     if (validated.error) {
       showToast(validated.error);
@@ -1386,6 +1516,15 @@ function wireEvents() {
   el.profileModal.addEventListener('click', (e) => {
     if (e.target === el.profileModal) el.profileModal.classList.add('hidden');
   });
+  el.profileAvatarPreviewBtn.addEventListener('click', () => el.avatarInput.click());
+  el.changeAvatarBtn.addEventListener('click', () => el.avatarInput.click());
+  el.avatarInput.addEventListener('change', (e) => handleAvatarSelected(e.target.files?.[0]));
+  el.removeAvatarBtn.addEventListener('click', () => {
+    setAuthorAvatar('');
+    renderAll();
+    showToast('Đã xoá ảnh đại diện', 'success');
+    syncAvatarToOwnSpots('');
+  });
   el.authorInput.addEventListener('input', (e) => setAuthorName(e.target.value));
   el.copyLinkMenuBtn.addEventListener('click', () => {
     el.profileModal.classList.add('hidden');
@@ -1416,6 +1555,7 @@ function wireEvents() {
       district: state.selectedDistrict,
       photoData: state.photoData,
       author: getAuthorName(),
+      authorAvatar: getAuthorAvatar(),
       lat: state.coords?.lat,
       lng: state.coords?.lng,
     });
