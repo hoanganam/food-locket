@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#0c0c0f" />
+    <title>Food Locket — Chia sẻ quán ngon theo quận</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-dot">📸</div>
+          <div>
+            <div class="brand-title">Food Locket</div>
+            <div class="brand-sub">Chụp quán · Chia theo quận</div>
+          </div>
+        </div>
+        <div class="top-actions">
+          <button id="modePillBtn" class="pill-btn" type="button">⚡ Demo</button>
+          <button id="shareLinkBtn" class="pill-btn" type="button">🔗 Share</button>
+        </div>
+      </header>
+
+      <div id="demoBanner" class="banner warn hidden">
+        <span>Đang ở chế độ xem thử trên máy. Nối Firebase (Free) để bạn bè dùng chung realtime.</span>
+        <button id="openSetupFromBanner" class="pill-btn" type="button">Cài Firebase</button>
+      </div>
+
+      <nav class="tabs" role="tablist">
+        <button id="tabCaptureBtn" class="tab-btn active" type="button">📷 Chụp &amp; Gửi</button>
+        <button id="tabFeedBtn" class="tab-btn" type="button">🍜 Feed &amp; Quận</button>
+      </nav>
+
+      <!-- TAB 1: CAPTURE -->
+      <section id="captureView">
+        <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden />
+        <input id="galleryInput" type="file" accept="image/*" hidden />
+
+        <div id="locketFrame" class="locket-frame" role="button" tabindex="0">
+          <div id="emptyPrompt" class="empty-prompt">
+            <div class="camera-circle">📷</div>
+            <div class="camera-label">Chụp ảnh quán / món</div>
+            <div class="camera-hint">Chạm vào đây để mở camera điện thoại</div>
+          </div>
+          <img id="previewImg" class="locket-preview hidden" alt="Ảnh xem trước" />
+          <button id="retakeBtn" class="retake-badge hidden" type="button">📷 Chụp lại</button>
+        </div>
+
+        <div class="photo-actions">
+          <button id="pickGalleryBtn" class="ghost-btn" type="button">🖼️ Chọn từ thư viện</button>
+          <span id="photoMeta" class="photo-meta">Chưa có ảnh</span>
+        </div>
+
+        <form id="spotForm" novalidate>
+          <div class="field">
+            <label class="field-label" for="nameInput">
+              <span>🍜 Tên quán / Món ngon</span>
+            </label>
+            <input
+              id="nameInput"
+              class="text-input"
+              type="text"
+              placeholder="VD: Bánh mì chảo Cô Ba"
+              maxlength="120"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="addressInput">
+              <span>📍 Địa chỉ</span>
+            </label>
+            <div class="input-row">
+              <input
+                id="addressInput"
+                class="text-input"
+                type="text"
+                placeholder="Số nhà, tên đường, phường..."
+                maxlength="240"
+                required
+              />
+              <button id="locateBtn" class="loc-btn" type="button">📍 Vị trí</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-label">
+              <span>🏙️ Chọn Quận</span>
+              <span id="selectedDistrictText" style="color: var(--amber)">Chưa chọn</span>
+            </div>
+            <div id="districtGrid" class="district-grid"></div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="authorInput">
+              <span>👤 Tên bạn (tuỳ chọn, tự nhớ cho lần sau)</span>
+            </label>
+            <input
+              id="authorInput"
+              class="text-input"
+              type="text"
+              placeholder="VD: Đức Anh, Minh..."
+              maxlength="40"
+            />
+          </div>
+
+          <button id="submitBtn" class="submit-btn" type="submit">🚀 Gửi quán lên Locket</button>
+        </form>
+
+        <div id="statusBanner" class="banner hidden"></div>
+      </section>
+
+      <!-- TAB 2: FEED -->
+      <section id="feedView" class="hidden">
+        <div class="subtabs">
+          <button id="modeStreamBtn" class="subtab-btn active" type="button">📸 Feed mới nhất</button>
+          <button id="modeDistrictBtn" class="subtab-btn" type="button">📍 Chia theo Quận</button>
+        </div>
+        <div id="feedFilters" class="filter-strip"></div>
+        <div id="feedContainer" class="feed-list"></div>
+      </section>
+    </main>
+
+    <!-- Firebase Setup Modal -->
+    <div id="setupModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <div class="modal-title">🔥 Kết nối Firebase Firestore (Free)</div>
+          <button id="closeSetupBtn" class="close-btn" type="button">✕</button>
+        </div>
+        <ol class="steps-list">
+          <li>Vào <b>console.firebase.google.com</b> → Tạo Project (miễn phí Spark, không cần thẻ).</li>
+          <li>Vào <b>Build → Firestore Database → Create database</b> (chọn <b>Start in test mode</b>).</li>
+          <li>Vào <b>Project settings → Your apps → Web (&lt;/&gt;)</b> → copy đoạn <code>firebaseConfig</code> dán vào ô dưới (hoặc gửi thẳng cho trợ lý AI để gắn cố định vào GitHub!).</li>
+        </ol>
+        <textarea
+          id="configTextarea"
+          class="textarea-input"
+          rows="6"
+          placeholder="Dán đoạn const firebaseConfig = { apiKey: ..., projectId: ..., appId: ... } vào đây"
+        ></textarea>
+        <div id="setupMsg" class="banner hidden"></div>
+        <div class="modal-actions">
+          <button id="saveConfigBtn" class="submit-btn" style="margin-top: 0" type="button">
+            Lưu &amp; Kết nối
+          </button>
+          <button id="clearConfigBtn" class="ghost-btn" type="button">Về Demo</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Spot Detail Modal (for District Grid cards) -->
+    <div id="detailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <div class="modal-title">Chi tiết quán</div>
+          <button id="closeDetailBtn" class="close-btn" type="button">✕</button>
+        </div>
+        <div id="detailBody"></div>
+      </div>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

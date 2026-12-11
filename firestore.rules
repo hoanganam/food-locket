@@ -1,0 +1,28 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /spots/{spotId} {
+      // Mọi bạn bè có link đều xem và gửi quán mới được
+      allow read: if true;
+
+      allow create: if request.resource.data.keys().hasAll(['name', 'address', 'district', 'photoData', 'author', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.address is string
+        && request.resource.data.address.size() > 0
+        && request.resource.data.address.size() <= 240
+        && request.resource.data.district is string
+        && request.resource.data.district.size() > 0
+        && request.resource.data.district.size() <= 40
+        && request.resource.data.author is string
+        && request.resource.data.author.size() <= 40
+        && request.resource.data.photoData is string
+        && request.resource.data.photoData.matches('^data:image/.*')
+        && request.resource.data.photoData.size() <= 350000;
+
+      // Không cho người ngoài tự sửa/xoá bài của người khác (chủ sở hữu xoá trực tiếp trên Firebase Console)
+      allow update, delete: if false;
+    }
+  }
+}
