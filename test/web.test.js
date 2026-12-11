@@ -4,19 +4,24 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   buildGoogleMapsUrl,
+  buildNotificationPayloads,
   buildPinCredentials,
   canDeleteComment,
   canManageSpot,
   decodeConfigHash,
   dedupePlaceSuggestions,
   encodeConfigHash,
+  extractMentionsFromText,
+  filterMentionCandidates,
   formatPhotonSuggestion,
+  getActiveMentionQuery,
   getCommentPhotoPreview,
   getSpotPhotos,
   isValidFirebaseConfig,
   normalizePin,
   parseFirebaseConfigInput,
   sanitizeAvatarData,
+  tokenizeCommentMentions,
   validateCommentInput,
   validateSpotInput,
 } from '../config-utils.js';
@@ -311,6 +316,93 @@ test('validateCommentInput and canDeleteComment enforce validation and ownership
   );
 });
 
+test('mention autocomplete, extraction, highlighting, and notification payloads work for Vietnamese names', () => {
+  const profiles = [
+    { pin: '2110', name: 'Đức Anh', avatar: '' },
+    { pin: '1710', name: 'Tên gì hỏi chi', avatar: '' },
+    { pin: '0009', name: 'Minh', avatar: '' },
+  ];
+
+  // Active @mention query detection
+  assert.deepEqual(getActiveMentionQuery('Rủ @duc', 7), { query: 'duc', startIndex: 3, endIndex: 7 });
+  assert.deepEqual(getActiveMentionQuery('@', 1), { query: '', startIndex: 0, endIndex: 1 });
+  assert.equal(getActiveMentionQuery('email@domain.com', 16), null);
+
+  // Diacritic-insensitive member filtering excluding self
+  const matched = filterMentionCandidates(profiles, 'duc', { excludePin: '1710' });
+  assert.deepEqual(
+    matched.map((p) => p.pin),
+    ['2110']
+  );
+
+  // Extracting mentions from comment text
+  const extracted = extractMentionsFromText(
+    'Đi ăn lại nha @Đức Anh với @Minh!',
+    [],
+    profiles
+  );
+  assert.deepEqual(extracted.pins, ['2110', '0009']);
+  assert.deepEqual(extracted.names, ['Đức Anh', 'Minh']);
+
+  // Safe mention tokenizing
+  const tokens = tokenizeCommentMentions('Rủ @Đức Anh đi ăn với @Minh nha', extracted.names);
+  assert.deepEqual(tokens, [
+    { text: 'Rủ ', isMention: false },
+    { text: '@Đức Anh', isMention: true },
+    { text: ' đi ăn với ', isMention: false },
+    { text: '@Minh', isMention: true },
+    { text: ' nha', isMention: false },
+  ]);
+
+  // Notification payloads: like (deterministic docId, skips self-like)
+  const likeSelf = buildNotificationPayloads({
+    type: 'like',
+    actor: { pin: '2110', name: 'Đức Anh', uid: 'u-2110' },
+    spot: { id: 'spot-1', name: 'Phở Lý Quốc Sư', authorPin: '2110' },
+  });
+  assert.equal(likeSelf.length, 0);
+
+  const likeOther = buildNotificationPayloads({
+    type: 'like',
+    actor: { pin: '1710', name: 'Tên gì hỏi chi', uid: 'u-1710' },
+    spot: { id: 'spot-1', name: 'Phở Lý Quốc Sư', authorPin: '2110' },
+  });
+  assert.equal(likeOther.length, 1);
+  assert.equal(likeOther[0].docId, 'like_spot-1_1710');
+  assert.equal(likeOther[0].data.toPin, '2110');
+  assert.equal(likeOther[0].data.type, 'like');
+
+  // Notification payloads: comment tagging post owner deduplicates into 1 mention notif (no double alert)
+  const commentWithTag = buildNotificationPayloads({
+    type: 'comment',
+    actor: { pin: '1710', name: 'Tên gì hỏi chi', uid: 'u-1710' },
+    spot: { id: 'spot-1', name: 'Phở Lý Quốc Sư', authorPin: '2110' },
+    commentText: '@Đức Anh @Minh đi ăn lại nha',
+    mentionedPins: ['2110', '0009', '1710'],
+  });
+  assert.equal(commentWithTag.length, 2);
+  assert.deepEqual(
+    commentWithTag.map((n) => [n.data.toPin, n.data.type]),
+    [
+      ['2110', 'mention'],
+      ['0009', 'mention'],
+    ]
+  );
+
+  // Regular comment notifies post owner with type 'comment'
+  const commentPlain = buildNotificationPayloads({
+    type: 'comment',
+    actor: { pin: '0009', name: 'Minh', uid: 'u-0009' },
+    spot: { id: 'spot-1', name: 'Phở Lý Quốc Sư', authorPin: '2110' },
+    commentText: '📷',
+    commentHasPhoto: true,
+    mentionedPins: [],
+  });
+  assert.equal(commentPlain.length, 1);
+  assert.equal(commentPlain[0].data.type, 'comment');
+  assert.equal(commentPlain[0].data.text, 'Đã gửi 1 ảnh');
+});
+
 test('formatPhotonSuggestion and dedupePlaceSuggestions normalize places and auto-resolve TP.HCM districts', () => {
   const s1 = formatPhotonSuggestion({
     geometry: { coordinates: [106.6927189, 10.7713922] },
@@ -399,6 +491,10 @@ test('all static entry files exist, index.html has valid unique structure and hi
   assert.equal((html.match(/class="photo-bar"/g) || []).length, 1);
   assert.equal((html.match(/id="districtSelect"/g) || []).length, 1);
   assert.equal((html.match(/id="districtChips"/g) || []).length, 0);
+  assert.equal((html.match(/id="notifTopBtn"/g) || []).length, 1);
+  assert.equal((html.match(/id="notifModal"/g) || []).length, 1);
+  assert.equal((html.match(/id="mentionMenu"/g) || []).length, 1);
+  assert.equal((html.match(/id="shareTopBtn"/g) || []).length, 0);
   assert.equal((html.match(/<div\b/g) || []).length, (html.match(/<\/div>/g) || []).length);
 
   // Ensure every id="..." in index.html is globally unique

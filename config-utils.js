@@ -284,6 +284,8 @@ export function validateCommentInput({
   author,
   authorPin,
   authorAvatar,
+  mentions,
+  mentionNames,
 }) {
   const cleanSpotId = String(spotId || '').trim().slice(0, 128);
   const cleanText = String(text || '').trim().slice(0, 300);
@@ -320,6 +322,26 @@ export function validateCommentInput({
     data.authorPin = cleanPin;
   }
 
+  const cleanMentions = Array.isArray(mentions)
+    ? [...new Set(mentions.map((p) => normalizePin(p)).filter(Boolean))].slice(0, 10)
+    : [];
+  if (cleanMentions.length > 0) {
+    data.mentions = cleanMentions;
+  }
+
+  const cleanMentionNames = Array.isArray(mentionNames)
+    ? [
+        ...new Set(
+          mentionNames
+            .map((n) => String(n || '').trim().slice(0, 40))
+            .filter(Boolean)
+        ),
+      ].slice(0, 10)
+    : [];
+  if (cleanMentionNames.length > 0) {
+    data.mentionNames = cleanMentionNames;
+  }
+
   return { data };
 }
 
@@ -342,6 +364,236 @@ export function getCommentPhotoPreview(comments, maxCount = 3) {
     total: withPhotos.length,
     extraCount: Math.max(0, withPhotos.length - limit),
   };
+}
+
+function escapeRegExp(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Detect an active @mention token immediately before cursorPos. */
+export function getActiveMentionQuery(text, cursorPos = String(text || '').length) {
+  const raw = String(text || '');
+  const end = Math.max(0, Math.min(raw.length, Number(cursorPos)));
+  const before = raw.slice(0, end);
+  const match = before.match(/(?:^|[\s([,])@([^@\n]{0,24})$/);
+  if (!match) return null;
+  const query = match[1];
+  const atOffset = before.lastIndexOf('@');
+  if (atOffset < 0) return null;
+  return {
+    query,
+    startIndex: atOffset,
+    endIndex: end,
+  };
+}
+
+/** Filter group member profiles matching a Vietnamese/diacritic-insensitive @mention query. */
+export function filterMentionCandidates(profiles, query = '', { excludePin = '', limit = 6 } = {}) {
+  const list = profiles instanceof Map ? [...profiles.values()] : Array.isArray(profiles) ? profiles : [];
+  const q = normalizeSuggestionKey(query);
+  const skipPin = normalizePin(excludePin);
+  const matches = [];
+
+  for (const p of list) {
+    const pin = normalizePin(p?.pin);
+    const name = String(p?.name || '').trim();
+    if (!pin || !name || (skipPin && pin === skipPin)) continue;
+    const norm = normalizeSuggestionKey(name);
+    if (q && !norm.includes(q)) continue;
+    matches.push({
+      pin,
+      name,
+      avatar: sanitizeAvatarData(p?.avatar),
+      startsWith: Boolean(q && norm.startsWith(q)),
+    });
+  }
+
+  matches.sort((a, b) => {
+    if (a.startsWith !== b.startsWith) return a.startsWith ? -1 : 1;
+    return a.name.localeCompare(b.name, 'vi');
+  });
+
+  return matches.slice(0, limit).map(({ pin, name, avatar }) => ({ pin, name, avatar }));
+}
+
+/** Extract deduplicated mentioned PINs and display names present as @Name in comment text. */
+export function extractMentionsFromText(text, selectedMentions = [], allProfiles = []) {
+  const raw = String(text || '');
+  if (!raw.includes('@')) return { pins: [], names: [] };
+
+  const candidates = [];
+  const seenKey = new Set();
+  const addCandidate = (pin, name) => {
+    const cleanPin = normalizePin(pin);
+    const cleanName = String(name || '').trim().slice(0, 40);
+    if (!cleanPin || !cleanName) return;
+    const k = `${cleanPin}|${cleanName.toLowerCase()}`;
+    if (seenKey.has(k)) return;
+    seenKey.add(k);
+    candidates.push({ pin: cleanPin, name: cleanName });
+  };
+
+  for (const m of selectedMentions || []) addCandidate(m?.pin, m?.name);
+  const profileList =
+    allProfiles instanceof Map ? [...allProfiles.values()] : Array.isArray(allProfiles) ? allProfiles : [];
+  for (const p of profileList) addCandidate(p?.pin, p?.name);
+
+  candidates.sort((a, b) => b.name.length - a.name.length);
+
+  const pins = [];
+  const names = [];
+  const usedPins = new Set();
+
+  for (const c of candidates) {
+    if (usedPins.has(c.pin)) continue;
+    const re = new RegExp(
+      `(?:^|[\\s([,])@${escapeRegExp(c.name)}(?=$|[^\\p{L}\\p{N}_])`,
+      'iu'
+    );
+    if (re.test(raw)) {
+      usedPins.add(c.pin);
+      pins.push(c.pin);
+      names.push(c.name);
+      if (pins.length >= 10) break;
+    }
+  }
+
+  return { pins, names };
+}
+
+/** Split comment text into plain and @mention segments for XSS-safe highlighting. */
+export function tokenizeCommentMentions(text, mentionNames = []) {
+  const raw = String(text || '');
+  const cleanNames = [
+    ...new Set(
+      (mentionNames || [])
+        .map((n) => String(n || '').trim())
+        .filter(Boolean)
+    ),
+  ].sort((a, b) => b.length - a.length);
+
+  if (!raw || !raw.includes('@') || cleanNames.length === 0) {
+    return [{ text: raw, isMention: false }];
+  }
+
+  const alternation = cleanNames.map(escapeRegExp).join('|');
+  const re = new RegExp(`(^|[\\s([,])(@(?:${alternation}))(?=$|[^\\p{L}\\p{N}_])`, 'giu');
+  const segments = [];
+  let lastIndex = 0;
+
+  for (const m of raw.matchAll(re)) {
+    const prefix = m[1] || '';
+    const mentionToken = m[2];
+    const matchStart = m.index ?? 0;
+    const mentionStart = matchStart + prefix.length;
+
+    if (mentionStart > lastIndex) {
+      segments.push({ text: raw.slice(lastIndex, mentionStart), isMention: false });
+    }
+    segments.push({ text: mentionToken, isMention: true });
+    lastIndex = mentionStart + mentionToken.length;
+  }
+
+  if (lastIndex < raw.length) {
+    segments.push({ text: raw.slice(lastIndex), isMention: false });
+  }
+
+  return segments.length ? segments : [{ text: raw, isMention: false }];
+}
+
+/** Build deduplicated notification records for likes, comments, and @mentions. */
+export function buildNotificationPayloads({
+  type,
+  actor,
+  spot,
+  spotOwnerPin = '',
+  commentText = '',
+  commentHasPhoto = false,
+  mentionedPins = [],
+}) {
+  const fromPin = normalizePin(actor?.pin);
+  const fromUid = String(actor?.uid || '').trim().slice(0, 128);
+  const fromName = String(actor?.name || '').trim().slice(0, 40) || (fromPin ? `Bạn #${fromPin}` : '');
+  const spotId = String(spot?.id || '').trim().slice(0, 128);
+  const spotName = String(spot?.name || '').trim().slice(0, 120);
+  const ownerPin = normalizePin(spotOwnerPin || spot?.authorPin);
+
+  if (!fromPin || !fromUid || !fromName || !spotId || !spotName) {
+    return [];
+  }
+
+  if (type === 'like') {
+    if (!ownerPin || ownerPin === fromPin) return [];
+    return [
+      {
+        docId: `like_${spotId}_${fromPin}`,
+        data: {
+          type: 'like',
+          toPin: ownerPin,
+          fromPin,
+          fromName,
+          fromUid,
+          spotId,
+          spotName,
+          read: false,
+        },
+      },
+    ];
+  }
+
+  if (type === 'comment') {
+    const rawText = String(commentText || '').trim();
+    const snippet =
+      commentHasPhoto && (!rawText || rawText === '📷')
+        ? 'Đã gửi 1 ảnh'
+        : commentHasPhoto
+          ? `${rawText.slice(0, 120)} 📷`
+          : rawText.slice(0, 140);
+
+    const out = [];
+    const notified = new Set();
+
+    for (const rawPin of mentionedPins || []) {
+      const targetPin = normalizePin(rawPin);
+      if (!targetPin || targetPin === fromPin || notified.has(targetPin)) continue;
+      notified.add(targetPin);
+      out.push({
+        docId: null,
+        data: {
+          type: 'mention',
+          toPin: targetPin,
+          fromPin,
+          fromName,
+          fromUid,
+          spotId,
+          spotName,
+          text: snippet,
+          read: false,
+        },
+      });
+    }
+
+    if (ownerPin && ownerPin !== fromPin && !notified.has(ownerPin)) {
+      out.push({
+        docId: null,
+        data: {
+          type: 'comment',
+          toPin: ownerPin,
+          fromPin,
+          fromName,
+          fromUid,
+          spotId,
+          spotName,
+          text: snippet,
+          read: false,
+        },
+      });
+    }
+
+    return out;
+  }
+
+  return [];
 }
 
 function normalizeSuggestionKey(text) {

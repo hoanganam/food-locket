@@ -51,6 +51,29 @@ service cloud.firestore {
         && (!('likedIds' in data) || (data.likedIds is list && data.likedIds.size() <= 200));
     }
 
+    function validNotificationData(data) {
+      return data.keys().hasAll(['type', 'toPin', 'fromPin', 'fromName', 'fromUid', 'spotId', 'spotName', 'createdAt', 'read'])
+        && data.type in ['like', 'comment', 'mention']
+        && data.toPin is string
+        && data.toPin.matches('^[0-9]{4}$')
+        && data.fromPin is string
+        && data.fromPin.matches('^[0-9]{4}$')
+        && data.fromName is string
+        && data.fromName.size() > 0
+        && data.fromName.size() <= 40
+        && data.fromUid is string
+        && data.fromUid.size() > 0
+        && data.fromUid.size() <= 128
+        && data.spotId is string
+        && data.spotId.size() > 0
+        && data.spotId.size() <= 128
+        && data.spotName is string
+        && data.spotName.size() > 0
+        && data.spotName.size() <= 120
+        && data.read is bool
+        && (!('text' in data) || (data.text is string && data.text.size() <= 180));
+    }
+
     match /profiles/{pin} {
       allow read: if true;
 
@@ -67,6 +90,30 @@ service cloud.firestore {
         && validProfileData(request.resource.data);
 
       allow delete: if false;
+    }
+
+    match /notifications/{notifId} {
+      allow read: if true;
+
+      allow create: if request.auth != null
+        && request.resource.data.fromUid == request.auth.uid
+        && validNotificationData(request.resource.data);
+
+      allow update: if request.auth != null
+        && (
+          (resource.data.fromUid == request.auth.uid
+            && request.resource.data.fromUid == request.auth.uid
+            && validNotificationData(request.resource.data))
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+            && request.resource.data.read is bool
+            && get(/databases/$(database)/documents/profiles/$(resource.data.toPin)).data.ownerUid == request.auth.uid)
+        );
+
+      allow delete: if request.auth != null
+        && (
+          resource.data.fromUid == request.auth.uid
+          || get(/databases/$(database)/documents/profiles/$(resource.data.toPin)).data.ownerUid == request.auth.uid
+        );
     }
 
     match /spots/{spotId} {

@@ -1,27 +1,33 @@
 import {
   buildGoogleMapsUrl,
+  buildNotificationPayloads,
   buildPinCredentials,
   canDeleteComment,
   canManageSpot,
   dedupePlaceSuggestions,
+  extractMentionsFromText,
+  filterMentionCandidates,
   formatPhotonSuggestion,
+  getActiveMentionQuery,
   getCommentPhotoPreview,
   getSpotPhotos,
   isValidFirebaseConfig,
   MAX_PHOTOS_PER_SPOT,
   normalizePin,
   sanitizeAvatarData,
+  tokenizeCommentMentions,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=15';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=15';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=15';
+} from './config-utils.js?v=16';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=16';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=16';
 
-const DEFAULT_APP_ICON_URL = './icon-180.png?v=15';
+const DEFAULT_APP_ICON_URL = './icon-180.png?v=16';
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';
 const STORAGE_DEMO_PROFILES_KEY = 'food_locket_demo_profiles_v1';
+const STORAGE_DEMO_NOTIFS_KEY = 'food_locket_demo_notifs_v1';
 const STORAGE_PIN_KEY = 'food_locket_pin_v1';
 const STORAGE_AUTHOR_KEY = 'food_locket_author_v1';
 const STORAGE_AVATAR_KEY = 'food_locket_avatar_v1';
@@ -61,6 +67,8 @@ const state = {
   spotsUnsubscribe: null,
   commentsUnsubscribe: null,
   profilesUnsubscribe: null,
+  notifsUnsubscribe: null,
+  notifsSubscribedPin: '',
   currentUid: '',
   accountPin: normalizePin(localStorage.getItem(STORAGE_PIN_KEY) || ''),
   pinRevealed: false,
@@ -70,9 +78,11 @@ const state = {
   profilesByUid: new Map(),
   isLoadingSpots: true,
   isLoadingComments: true,
+  isLoadingNotifs: false,
   spots: [],
   comments: [],
   commentsBySpot: new Map(),
+  notifications: [],
   activeTab: 'feed',
   districtFilter: '',
   onlyLiked: false,
@@ -81,6 +91,8 @@ const state = {
   editingSpotId: null,
   activeCommentSpotId: null,
   commentPhotoData: '',
+  commentMentions: new Map(),
+  activeMention: null,
   coords: null,
   photos: [],
   activePhotoIdx: 0,
@@ -94,7 +106,8 @@ const state = {
 const el = {
   menuDistrictBtn: document.getElementById('menuDistrictBtn'),
   brandResetBtn: document.getElementById('brandResetBtn'),
-  shareTopBtn: document.getElementById('shareTopBtn'),
+  notifTopBtn: document.getElementById('notifTopBtn'),
+  notifBadge: document.getElementById('notifBadge'),
   storyStrip: document.getElementById('storyStrip'),
   activeFilterRow: document.getElementById('activeFilterRow'),
   activeFilterLabel: document.getElementById('activeFilterLabel'),
@@ -142,6 +155,7 @@ const el = {
   closeCommentsBtn: document.getElementById('closeCommentsBtn'),
   commentsList: document.getElementById('commentsList'),
   commentForm: document.getElementById('commentForm'),
+  mentionMenu: document.getElementById('mentionMenu'),
   commentPhotoBtn: document.getElementById('commentPhotoBtn'),
   commentPhotoPreviewWrap: document.getElementById('commentPhotoPreviewWrap'),
   commentPhotoPreviewImg: document.getElementById('commentPhotoPreviewImg'),
@@ -149,6 +163,10 @@ const el = {
   removeCommentPhotoBtn: document.getElementById('removeCommentPhotoBtn'),
   commentTextInput: document.getElementById('commentTextInput'),
   commentSendBtn: document.getElementById('commentSendBtn'),
+  notifModal: document.getElementById('notifModal'),
+  closeNotifBtn: document.getElementById('closeNotifBtn'),
+  markAllReadBtn: document.getElementById('markAllReadBtn'),
+  notifList: document.getElementById('notifList'),
   pinModal: document.getElementById('pinModal'),
   closePinBtn: document.getElementById('closePinBtn'),
   pinInput: document.getElementById('pinInput'),
@@ -302,7 +320,25 @@ function loadLikedIds() {
 
 function saveLikedIds() {
   localStorage.setItem(STORAGE_LIKES_KEY, JSON.stringify([...state.likedIds]));
+  updateCachedOwnProfile({ likedIds: [...state.likedIds] });
   syncCurrentProfileToServer();
+}
+
+function countSpotLikes(spotId) {
+  let count = 0;
+  let countedOwnPin = false;
+  for (const profile of state.profilesByPin.values()) {
+    if (state.accountPin && profile.pin === state.accountPin) {
+      countedOwnPin = true;
+      if (state.likedIds.has(spotId)) count += 1;
+    } else if (Array.isArray(profile.likedIds) && profile.likedIds.includes(spotId)) {
+      count += 1;
+    }
+  }
+  if (!countedOwnPin && state.likedIds.has(spotId)) {
+    count += 1;
+  }
+  return count;
 }
 
 function getAccountPin() {
@@ -316,6 +352,7 @@ function setAccountPin(rawPin) {
   else localStorage.removeItem(STORAGE_PIN_KEY);
   state.pinRevealed = false;
   updateProfilePinUi();
+  subscribeNotifications();
 }
 
 function updateProfilePinUi() {
@@ -634,12 +671,526 @@ async function handleCommentPhotoSelected(file) {
   }
 }
 
+function hideMentionMenu() {
+  state.activeMention = null;
+  el.mentionMenu.classList.add('hidden');
+  el.mentionMenu.replaceChildren();
+}
+
+function selectMentionCandidate(candidate) {
+  if (!candidate) return;
+  const input = el.commentTextInput;
+  const val = input.value;
+  const mention = state.activeMention;
+  const insertText = `@${candidate.name} `;
+
+  if (mention) {
+    const before = val.slice(0, mention.startIndex);
+    const after = val.slice(mention.endIndex);
+    input.value = `${before}${insertText}${after}`;
+    const nextPos = before.length + insertText.length;
+    input.setSelectionRange(nextPos, nextPos);
+  } else {
+    const prefix = val && !/\s$/.test(val) ? `${val} ` : val;
+    input.value = `${prefix}${insertText}`;
+    const nextPos = input.value.length;
+    input.setSelectionRange(nextPos, nextPos);
+  }
+
+  state.commentMentions.set(candidate.pin, candidate.name);
+  hideMentionMenu();
+  input.focus();
+}
+
+function renderMentionMenu() {
+  const active = state.activeMention;
+  if (!active || !active.candidates.length) {
+    el.mentionMenu.classList.add('hidden');
+    el.mentionMenu.replaceChildren();
+    return;
+  }
+
+  el.mentionMenu.replaceChildren();
+  active.candidates.forEach((candidate, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `mention-item ${idx === active.activeIdx ? 'active' : ''}`;
+    btn.setAttribute('role', 'option');
+
+    const av = document.createElement('span');
+    av.className = 'mention-avatar';
+    renderAvatarBox(av, candidate.avatar, candidate.name);
+
+    const name = document.createElement('span');
+    name.className = 'mention-name';
+    name.textContent = candidate.name;
+
+    const tag = document.createElement('span');
+    tag.className = 'mention-at';
+    tag.textContent = '@tag';
+
+    btn.appendChild(av);
+    btn.appendChild(name);
+    btn.appendChild(tag);
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', () => selectMentionCandidate(candidate));
+    el.mentionMenu.appendChild(btn);
+  });
+
+  el.mentionMenu.classList.remove('hidden');
+}
+
+function updateMentionAutocomplete() {
+  const input = el.commentTextInput;
+  const cursor = input.selectionStart ?? input.value.length;
+  const found = getActiveMentionQuery(input.value, cursor);
+  if (!found) {
+    hideMentionMenu();
+    return;
+  }
+  const candidates = filterMentionCandidates(state.profilesByPin, found.query, {
+    excludePin: state.accountPin,
+    limit: 6,
+  });
+  if (!candidates.length) {
+    hideMentionMenu();
+    return;
+  }
+  state.activeMention = { ...found, candidates, activeIdx: 0 };
+  renderMentionMenu();
+}
+
+function startReplyToComment(comment) {
+  const { name } = resolveAuthorInfo(comment);
+  const pin =
+    normalizePin(comment?.authorPin) ||
+    normalizePin(state.profilesByUid.get(comment?.ownerUid)?.pin || '');
+  const input = el.commentTextInput;
+  if (name && name !== 'Bạn ẩn danh' && name !== 'Ẩn danh') {
+    const tag = `@${name} `;
+    if (!input.value.toLowerCase().includes(`@${name.toLowerCase()}`)) {
+      const prefix = input.value && !/\s$/.test(input.value) ? `${input.value} ` : input.value;
+      input.value = `${prefix}${tag}`;
+    }
+    if (pin) state.commentMentions.set(pin, name);
+  }
+  hideMentionMenu();
+  input.focus();
+  const len = input.value.length;
+  input.setSelectionRange(len, len);
+}
+
+function renderCommentTextWithMentions(container, text, comment) {
+  const names = new Set();
+  if (Array.isArray(comment?.mentionNames)) {
+    for (const n of comment.mentionNames) if (n) names.add(n);
+  }
+  if (Array.isArray(comment?.mentions)) {
+    for (const pin of comment.mentions) {
+      const p = state.profilesByPin.get(normalizePin(pin));
+      if (p?.name) names.add(p.name);
+    }
+  }
+  for (const p of state.profilesByPin.values()) {
+    if (p?.name) names.add(p.name);
+  }
+
+  const segments = tokenizeCommentMentions(text, [...names]);
+  for (const seg of segments) {
+    if (seg.isMention) {
+      const span = document.createElement('span');
+      span.className = 'mention-tag';
+      span.textContent = seg.text;
+      container.appendChild(span);
+    } else {
+      container.appendChild(document.createTextNode(seg.text));
+    }
+  }
+}
+
 function openCommentsModal(spot) {
   state.activeCommentSpotId = spot.id;
   el.commentTextInput.value = '';
+  state.commentMentions.clear();
+  hideMentionMenu();
   resetCommentPhoto();
   renderCommentsModal();
   el.commentsModal.classList.remove('hidden');
+}
+
+function resolveSpotOwnerPin(spot) {
+  return (
+    normalizePin(spot?.authorPin) ||
+    normalizePin(state.profilesByUid.get(spot?.ownerUid)?.pin || '')
+  );
+}
+
+function updateNotifBadge() {
+  const unreadCount = state.notifications.filter((n) => !n.read).length;
+  if (unreadCount > 0) {
+    el.notifBadge.textContent = unreadCount > 9 ? '9+' : String(unreadCount);
+    el.notifBadge.classList.remove('hidden');
+  } else {
+    el.notifBadge.textContent = '';
+    el.notifBadge.classList.add('hidden');
+  }
+  if (el.markAllReadBtn) {
+    el.markAllReadBtn.classList.toggle('hidden', unreadCount === 0);
+  }
+}
+
+async function markNotificationRead(notif) {
+  if (!notif || notif.read) return;
+  notif.read = true;
+  updateNotifBadge();
+  if (!el.notifModal.classList.contains('hidden')) renderNotifModal();
+
+  if (state.db && state.firestoreApi) {
+    try {
+      await ensureSignedIn();
+      await state.firestoreApi.updateDoc(
+        state.firestoreApi.doc(state.db, 'notifications', notif.id),
+        { read: true }
+      );
+    } catch {
+      // Non-blocking read sync
+    }
+  } else {
+    const all = loadDemoList(STORAGE_DEMO_NOTIFS_KEY).map((n) =>
+      n.id === notif.id ? { ...n, read: true } : n
+    );
+    saveDemoList(STORAGE_DEMO_NOTIFS_KEY, all);
+  }
+}
+
+async function markAllNotificationsRead() {
+  const unread = state.notifications.filter((n) => !n.read);
+  if (!unread.length) return;
+  for (const n of unread) n.read = true;
+  updateNotifBadge();
+  renderNotifModal();
+
+  if (state.db && state.firestoreApi) {
+    try {
+      await ensureSignedIn();
+      await Promise.allSettled(
+        unread.map((n) =>
+          state.firestoreApi.updateDoc(state.firestoreApi.doc(state.db, 'notifications', n.id), {
+            read: true,
+          })
+        )
+      );
+    } catch {
+      // ignore
+    }
+  } else {
+    const unreadIds = new Set(unread.map((n) => n.id));
+    const all = loadDemoList(STORAGE_DEMO_NOTIFS_KEY).map((n) =>
+      unreadIds.has(n.id) ? { ...n, read: true } : n
+    );
+    saveDemoList(STORAGE_DEMO_NOTIFS_KEY, all);
+  }
+  showToast('Đã đánh dấu đọc tất cả', 'success');
+}
+
+function handleNotifClick(notif) {
+  markNotificationRead(notif);
+  el.notifModal.classList.add('hidden');
+  const spot = state.spots.find((s) => s.id === notif.spotId);
+  if (!spot) {
+    showToast('Bài viết này không còn tồn tại');
+    return;
+  }
+  if (notif.type === 'comment' || notif.type === 'mention') {
+    openCommentsModal(spot);
+    return;
+  }
+  state.districtFilter = '';
+  state.onlyLiked = false;
+  switchTab('feed');
+  requestAnimationFrame(() => {
+    const card = el.feedList.querySelector(`[data-spot-id="${CSS.escape(spot.id)}"]`);
+    if (card) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.remove('highlight-flash');
+      void card.offsetWidth;
+      card.classList.add('highlight-flash');
+    }
+  });
+}
+
+function renderNotifModal() {
+  updateNotifBadge();
+  el.notifList.replaceChildren();
+
+  if (state.isLoadingNotifs) {
+    el.notifList.appendChild(createLoadingBox('Đang tải thông báo...'));
+    return;
+  }
+
+  if (!state.notifications.length) {
+    const empty = document.createElement('div');
+    empty.className = 'comment-empty';
+    empty.textContent =
+      'Chưa có thông báo nào. Khi bạn bè thả tim, bình luận hoặc tag @tên bạn sẽ hiện ngay tại đây!';
+    el.notifList.appendChild(empty);
+    return;
+  }
+
+  for (const notif of state.notifications) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `notif-item ${notif.read ? '' : 'unread'}`;
+
+    const senderProfile = state.profilesByPin.get(notif.fromPin);
+    const senderName = senderProfile?.name || notif.fromName || 'Bạn bè';
+    const senderAvatar = sanitizeAvatarData(senderProfile?.avatar || '');
+
+    const avWrap = document.createElement('div');
+    avWrap.className = 'notif-avatar-wrap';
+    const av = document.createElement('div');
+    av.className = 'notif-avatar';
+    renderAvatarBox(av, senderAvatar, senderName);
+    const typeBadge = document.createElement('span');
+    typeBadge.className = `notif-type-badge ${notif.type}`;
+    typeBadge.textContent = notif.type === 'like' ? '♥' : notif.type === 'mention' ? '@' : '💬';
+    avWrap.appendChild(av);
+    avWrap.appendChild(typeBadge);
+
+    const body = document.createElement('div');
+    body.className = 'notif-body';
+
+    const textEl = document.createElement('div');
+    textEl.className = 'notif-text';
+    const whoEl = document.createElement('strong');
+    whoEl.textContent = senderName;
+    const spotEl = document.createElement('strong');
+    spotEl.textContent = notif.spotName || 'quán ăn';
+
+    textEl.appendChild(whoEl);
+    if (notif.type === 'like') {
+      textEl.appendChild(document.createTextNode(' đã thích bài '));
+      textEl.appendChild(spotEl);
+    } else if (notif.type === 'mention') {
+      textEl.appendChild(document.createTextNode(' đã nhắc đến bạn ở '));
+      textEl.appendChild(spotEl);
+    } else {
+      textEl.appendChild(document.createTextNode(' đã bình luận ở '));
+      textEl.appendChild(spotEl);
+    }
+    body.appendChild(textEl);
+
+    if (notif.text) {
+      const quote = document.createElement('div');
+      quote.className = 'notif-quote';
+      quote.textContent = notif.text;
+      body.appendChild(quote);
+    }
+
+    const timeRow = document.createElement('div');
+    timeRow.className = 'notif-time';
+    if (!notif.read) {
+      const dot = document.createElement('span');
+      dot.className = 'notif-unread-dot';
+      timeRow.appendChild(dot);
+    }
+    const timeText = document.createElement('span');
+    timeText.textContent = formatRelativeTime(notif.createdAtMs);
+    timeRow.appendChild(timeText);
+    body.appendChild(timeRow);
+
+    btn.appendChild(avWrap);
+    btn.appendChild(body);
+
+    const spot = state.spots.find((s) => s.id === notif.spotId);
+    const thumbSrc = spot ? getSpotPhotos(spot)[0] : '';
+    if (thumbSrc) {
+      const thumb = document.createElement('img');
+      thumb.className = 'notif-thumb';
+      thumb.src = thumbSrc;
+      thumb.alt = notif.spotName || 'Quán ăn';
+      thumb.loading = 'lazy';
+      btn.appendChild(thumb);
+    }
+
+    btn.addEventListener('click', () => handleNotifClick(notif));
+    el.notifList.appendChild(btn);
+  }
+}
+
+function openNotifModal() {
+  if (!state.accountPin) {
+    openPinModal(() => openNotifModal());
+    return;
+  }
+  renderNotifModal();
+  el.notifModal.classList.remove('hidden');
+}
+
+function subscribeNotifications() {
+  const pin = state.accountPin;
+  if (!pin) {
+    if (state.notifsUnsubscribe) {
+      state.notifsUnsubscribe();
+      state.notifsUnsubscribe = null;
+    }
+    state.notifsSubscribedPin = '';
+    state.isLoadingNotifs = false;
+    state.notifications = [];
+    updateNotifBadge();
+    return;
+  }
+
+  if (state.db && state.firestoreApi) {
+    if (state.notifsSubscribedPin === pin && state.notifsUnsubscribe) return;
+    if (state.notifsUnsubscribe) {
+      state.notifsUnsubscribe();
+      state.notifsUnsubscribe = null;
+    }
+    state.notifsSubscribedPin = pin;
+    state.isLoadingNotifs = true;
+
+    const q = state.firestoreApi.query(
+      state.firestoreApi.collection(state.db, 'notifications'),
+      state.firestoreApi.where('toPin', '==', pin),
+      state.firestoreApi.limit(80)
+    );
+    state.notifsUnsubscribe = state.firestoreApi.onSnapshot(
+      q,
+      (snapshot) => {
+        state.isLoadingNotifs = false;
+        state.notifications = snapshot.docs
+          .map((docSnap) => {
+            const d = docSnap.data();
+            const ts = d.createdAt?.toMillis ? d.createdAt.toMillis() : Date.now();
+            return {
+              id: docSnap.id,
+              type: d.type || 'comment',
+              toPin: normalizePin(d.toPin),
+              fromPin: normalizePin(d.fromPin),
+              fromName: d.fromName || 'Bạn bè',
+              fromUid: d.fromUid || '',
+              spotId: d.spotId || '',
+              spotName: d.spotName || '',
+              text: d.text || '',
+              read: Boolean(d.read),
+              createdAtMs: ts,
+            };
+          })
+          .sort((a, b) => b.createdAtMs - a.createdAtMs);
+        updateNotifBadge();
+        if (!el.notifModal.classList.contains('hidden')) renderNotifModal();
+      },
+      () => {
+        state.isLoadingNotifs = false;
+        updateNotifBadge();
+        if (!el.notifModal.classList.contains('hidden')) renderNotifModal();
+      }
+    );
+  } else {
+    state.notifsSubscribedPin = pin;
+    state.isLoadingNotifs = false;
+    state.notifications = loadDemoList(STORAGE_DEMO_NOTIFS_KEY)
+      .filter((n) => n.toPin === pin)
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+    updateNotifBadge();
+    if (!el.notifModal.classList.contains('hidden')) renderNotifModal();
+  }
+}
+
+async function sendLikeNotification(spot, liked) {
+  if (!spot || !state.accountPin) return;
+  const spotOwnerPin = resolveSpotOwnerPin(spot);
+  if (!spotOwnerPin || spotOwnerPin === state.accountPin) return;
+
+  const docId = `like_${spot.id}_${state.accountPin}`;
+  if (state.db && state.firestoreApi) {
+    try {
+      const uid = await ensureSignedIn();
+      if (!uid) return;
+      const ref = state.firestoreApi.doc(state.db, 'notifications', docId);
+      if (liked) {
+        const payloads = buildNotificationPayloads({
+          type: 'like',
+          actor: { pin: state.accountPin, name: getAuthorName(), uid },
+          spot,
+          spotOwnerPin,
+        });
+        if (!payloads.length) return;
+        await state.firestoreApi.setDoc(ref, {
+          ...payloads[0].data,
+          createdAt: state.firestoreApi.serverTimestamp(),
+        });
+      } else {
+        await state.firestoreApi.deleteDoc(ref);
+      }
+    } catch {
+      // Non-blocking notification sync
+    }
+  } else {
+    let all = loadDemoList(STORAGE_DEMO_NOTIFS_KEY).filter((n) => n.id !== docId);
+    if (liked) {
+      const payloads = buildNotificationPayloads({
+        type: 'like',
+        actor: { pin: state.accountPin, name: getAuthorName(), uid: 'demo' },
+        spot,
+        spotOwnerPin,
+      });
+      if (payloads.length) {
+        all = [{ id: docId, ...payloads[0].data, createdAtMs: Date.now() }, ...all];
+      }
+    }
+    saveDemoList(STORAGE_DEMO_NOTIFS_KEY, all);
+  }
+}
+
+async function sendCommentNotifications(spot, { text, hasPhoto, mentionedPins }) {
+  if (!spot || !state.accountPin) return;
+  const spotOwnerPin = resolveSpotOwnerPin(spot);
+  if (state.db && state.firestoreApi) {
+    try {
+      const uid = await ensureSignedIn();
+      if (!uid) return;
+      const payloads = buildNotificationPayloads({
+        type: 'comment',
+        actor: { pin: state.accountPin, name: getAuthorName(), uid },
+        spot,
+        spotOwnerPin,
+        commentText: text,
+        commentHasPhoto: hasPhoto,
+        mentionedPins,
+      });
+      if (!payloads.length) return;
+      await Promise.allSettled(
+        payloads.map((item) =>
+          state.firestoreApi.addDoc(state.firestoreApi.collection(state.db, 'notifications'), {
+            ...item.data,
+            createdAt: state.firestoreApi.serverTimestamp(),
+          })
+        )
+      );
+    } catch {
+      // Non-blocking notification sync
+    }
+  } else {
+    const payloads = buildNotificationPayloads({
+      type: 'comment',
+      actor: { pin: state.accountPin, name: getAuthorName(), uid: 'demo' },
+      spot,
+      spotOwnerPin,
+      commentText: text,
+      commentHasPhoto: hasPhoto,
+      mentionedPins,
+    });
+    if (!payloads.length) return;
+    const all = loadDemoList(STORAGE_DEMO_NOTIFS_KEY);
+    const created = payloads.map((item, i) => ({
+      id: `demo-n-${Date.now()}-${i}`,
+      ...item.data,
+      createdAtMs: Date.now(),
+    }));
+    saveDemoList(STORAGE_DEMO_NOTIFS_KEY, [...created, ...all]);
+  }
 }
 
 function renderCommentsModal() {
@@ -692,6 +1243,15 @@ function renderCommentsModal() {
     meta.appendChild(author);
     meta.appendChild(time);
 
+    if (commentAuthorName && commentAuthorName !== 'Bạn ẩn danh' && commentAuthorName !== 'Ẩn danh') {
+      const replyBtn = document.createElement('button');
+      replyBtn.type = 'button';
+      replyBtn.className = 'comment-reply-btn';
+      replyBtn.textContent = 'Trả lời';
+      replyBtn.addEventListener('click', () => startReplyToComment(comment));
+      meta.appendChild(replyBtn);
+    }
+
     if (canDeleteComment(comment, { isLive: Boolean(state.db), currentUid: state.currentUid })) {
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -706,7 +1266,7 @@ function renderCommentsModal() {
     if (comment.text && !(hasPhoto && comment.text === '📷')) {
       const text = document.createElement('p');
       text.className = 'comment-text';
-      text.textContent = comment.text;
+      renderCommentTextWithMentions(text, comment.text, comment);
       bubble.appendChild(text);
     }
     if (hasPhoto) {
@@ -910,6 +1470,7 @@ function openSpotActions(spot) {
 function buildPostCard(spot) {
   const card = document.createElement('article');
   card.className = 'post-card';
+  card.dataset.spotId = spot.id;
 
   const head = document.createElement('div');
   head.className = 'post-head';
@@ -993,16 +1554,24 @@ function buildPostCard(spot) {
   leftActions.className = 'post-actions-left';
 
   const isLiked = state.likedIds.has(spot.id);
+  const likeCount = countSpotLikes(spot.id);
   const likeBtn = document.createElement('button');
   likeBtn.type = 'button';
   likeBtn.className = `action-btn ${isLiked ? 'liked' : ''}`;
   likeBtn.setAttribute('aria-label', 'Lưu yêu thích');
   likeBtn.innerHTML =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>';
+  if (likeCount > 0) {
+    const likeSpan = document.createElement('span');
+    likeSpan.textContent = String(likeCount);
+    likeBtn.appendChild(likeSpan);
+  }
   likeBtn.addEventListener('click', () => {
-    if (state.likedIds.has(spot.id)) state.likedIds.delete(spot.id);
-    else state.likedIds.add(spot.id);
+    const willLike = !state.likedIds.has(spot.id);
+    if (willLike) state.likedIds.add(spot.id);
+    else state.likedIds.delete(spot.id);
     saveLikedIds();
+    sendLikeNotification(spot, willLike);
     renderFeed();
   });
 
@@ -1275,6 +1844,10 @@ function renderAll() {
   if (state.activeCommentSpotId && !el.commentsModal.classList.contains('hidden')) {
     renderCommentsModal();
   }
+  if (!el.notifModal.classList.contains('hidden')) {
+    renderNotifModal();
+  }
+  updateNotifBadge();
 }
 
 function renderDistrictOptions() {
@@ -2349,6 +2922,8 @@ async function connectBackend() {
             author: d.author || 'Bạn ẩn danh',
             authorPin: normalizePin(d.authorPin || ''),
             authorAvatar: sanitizeAvatarData(d.authorAvatar),
+            mentions: Array.isArray(d.mentions) ? d.mentions : [],
+            mentionNames: Array.isArray(d.mentionNames) ? d.mentionNames : [],
             ownerUid: d.ownerUid || '',
             createdAtMs: ts,
           };
@@ -2361,6 +2936,8 @@ async function connectBackend() {
         renderAll();
       }
     );
+
+    subscribeNotifications();
   } catch {
     state.isLoadingSpots = false;
     state.isLoadingComments = false;
@@ -2401,7 +2978,12 @@ function wireEvents() {
     switchTab('feed');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
-  el.shareTopBtn.addEventListener('click', copyAppLink);
+  el.notifTopBtn.addEventListener('click', openNotifModal);
+  el.closeNotifBtn.addEventListener('click', () => el.notifModal.classList.add('hidden'));
+  el.notifModal.addEventListener('click', (e) => {
+    if (e.target === el.notifModal) el.notifModal.classList.add('hidden');
+  });
+  el.markAllReadBtn.addEventListener('click', markAllNotificationsRead);
 
   el.clearFilterBtn.addEventListener('click', () => {
     state.districtFilter = '';
@@ -2486,14 +3068,41 @@ function wireEvents() {
   // Comments Sheet
   el.closeCommentsBtn.addEventListener('click', () => {
     state.activeCommentSpotId = null;
+    state.commentMentions.clear();
+    hideMentionMenu();
     resetCommentPhoto();
     el.commentsModal.classList.add('hidden');
   });
   el.commentsModal.addEventListener('click', (e) => {
     if (e.target === el.commentsModal) {
       state.activeCommentSpotId = null;
+      state.commentMentions.clear();
+      hideMentionMenu();
       resetCommentPhoto();
       el.commentsModal.classList.add('hidden');
+    }
+  });
+  el.commentTextInput.addEventListener('input', updateMentionAutocomplete);
+  el.commentTextInput.addEventListener('click', updateMentionAutocomplete);
+  el.commentTextInput.addEventListener('keydown', (e) => {
+    if (!state.activeMention || !state.activeMention.candidates.length) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      state.activeMention.activeIdx =
+        (state.activeMention.activeIdx + 1) % state.activeMention.candidates.length;
+      renderMentionMenu();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      state.activeMention.activeIdx =
+        (state.activeMention.activeIdx - 1 + state.activeMention.candidates.length) %
+        state.activeMention.candidates.length;
+      renderMentionMenu();
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      selectMentionCandidate(state.activeMention.candidates[state.activeMention.activeIdx]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      hideMentionMenu();
     }
   });
   el.commentPhotoBtn.addEventListener('click', () => el.commentPhotoInput.click());
@@ -2517,6 +3126,16 @@ function wireEvents() {
       return;
     }
 
+    const selectedEntries = [...state.commentMentions.entries()].map(([pin, name]) => ({
+      pin,
+      name,
+    }));
+    const { pins: mentionedPins, names: mentionNames } = extractMentionsFromText(
+      el.commentTextInput.value,
+      selectedEntries,
+      state.profilesByPin
+    );
+
     const validated = validateCommentInput({
       spotId: state.activeCommentSpotId,
       text: el.commentTextInput.value,
@@ -2524,12 +3143,15 @@ function wireEvents() {
       author: getAuthorName(),
       authorPin: getAccountPin(),
       authorAvatar: getAuthorAvatar(),
+      mentions: mentionedPins,
+      mentionNames,
     });
     if (validated.error) {
       showToast(validated.error);
       return;
     }
 
+    const targetSpot = state.spots.find((s) => s.id === state.activeCommentSpotId);
     state.isSendingComment = true;
     el.commentSendBtn.disabled = true;
     const prevPlaceholder = el.commentTextInput.placeholder;
@@ -2559,8 +3181,17 @@ function wireEvents() {
         renderAll();
       }
       el.commentTextInput.value = '';
+      state.commentMentions.clear();
+      hideMentionMenu();
       resetCommentPhoto();
       showToast('Đã gửi bình luận thành công!', 'success');
+      if (targetSpot) {
+        sendCommentNotifications(targetSpot, {
+          text: validated.data.text,
+          hasPhoto: Boolean(validated.data.photoData),
+          mentionedPins: validated.data.mentions || [],
+        });
+      }
     } catch {
       showToast('Gửi bình luận chưa thành công, bạn thử lại nhé');
     } finally {

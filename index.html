@@ -11,10 +11,10 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#ffffff" />
     <title>Food Locket — Quán ngon theo quận</title>
-    <link rel="manifest" href="./manifest.json?v=15" />
-    <link id="appFavicon" rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=15" />
-    <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=15" />
-    <link rel="stylesheet" href="./styles.css?v=15" />
+    <link rel="manifest" href="./manifest.json?v=16" />
+    <link id="appFavicon" rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=16" />
+    <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=16" />
+    <link rel="stylesheet" href="./styles.css?v=16" />
   </head>
   <body>
     <main class="app">
@@ -34,12 +34,11 @@
           </svg>
         </button>
 
-        <button id="shareTopBtn" class="icon-circle" type="button" aria-label="Chia sẻ link nhóm">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" />
-            <polyline points="16 6 12 2 8 6" />
-            <line x1="12" y1="2" x2="12" y2="15" />
+        <button id="notifTopBtn" class="icon-circle" type="button" aria-label="Thông báo">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2.5a6.5 6.5 0 0 0-6.5 6.5v3.3c0 .9-.36 1.77-1 2.4l-.85.85A1.2 1.2 0 0 0 4.5 17.6h15a1.2 1.2 0 0 0 .85-2.05l-.85-.85a3.4 3.4 0 0 1-1-2.4V9A6.5 6.5 0 0 0 12 2.5zm0 19a2.7 2.7 0 0 0 2.58-1.9H9.42A2.7 2.7 0 0 0 12 21.5z" />
           </svg>
+          <span id="notifBadge" class="notif-badge hidden"></span>
         </button>
       </header>
 
@@ -241,6 +240,7 @@
         <div id="commentsList" class="comments-list"></div>
 
         <form id="commentForm" class="comment-composer" novalidate>
+          <div id="mentionMenu" class="mention-menu hidden" role="listbox" aria-label="Tag thành viên"></div>
           <div id="commentPhotoPreviewWrap" class="comment-photo-preview-wrap hidden">
             <div class="comment-photo-thumb">
               <img id="commentPhotoPreviewImg" alt="Ảnh bình luận" />
@@ -260,8 +260,9 @@
               id="commentTextInput"
               class="soft-input"
               type="text"
-              placeholder="Viết bình luận hoặc gửi ảnh..."
+              placeholder="Viết bình luận, gõ @ để tag bạn..."
               maxlength="300"
+              autocomplete="off"
             />
             <button id="commentSendBtn" class="comment-send-btn" type="submit" aria-label="Gửi bình luận">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -271,6 +272,21 @@
             </button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- NOTIFICATIONS MODAL SHEET -->
+    <div id="notifModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-sheet comments-sheet">
+        <div class="sheet-handle"></div>
+        <div class="modal-head">
+          <div class="modal-title">Thông báo</div>
+          <div class="notif-head-actions">
+            <button id="markAllReadBtn" class="subtle-btn hidden" type="button">Đọc hết</button>
+            <button id="closeNotifBtn" class="close-btn" type="button">✕</button>
+          </div>
+        </div>
+        <div id="notifList" class="notif-list"></div>
       </div>
     </div>
 
@@ -410,6 +426,6 @@
       <img id="lightboxImg" class="lightbox-img" alt="Xem ảnh lớn" />
     </div>
 
-    <script type="module" src="./app.js?v=15"></script>
+    <script type="module" src="./app.js?v=16"></script>
   </body>
 </html>
