@@ -592,6 +592,7 @@ test('all static entry files exist, index.html has valid unique structure and hi
   assert.match(html, /name="apple-mobile-web-app-title" content="Food Locket"/);
   assert.match(html, /rel="apple-touch-icon"/);
   assert.match(html, /rel="manifest"/);
+  assert.match(html, /fonts\.googleapis\.com\/css2\?family=Inter/);
   assert.match(html, /capture="environment"/);
   assert.doesNotMatch(html, /firebase|firestore|firebaseConfig/i);
   assert.equal((html.match(/<head>/g) || []).length, 1);
