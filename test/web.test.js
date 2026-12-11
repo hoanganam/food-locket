@@ -280,7 +280,7 @@ test('all static entry files exist, index.html hides technical Firebase UI, and 
     assert.ok(fs.existsSync(path.join(root, file)), `Missing ${file}`);
   }
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  assert.match(html, /type="module" src="\.\/app\.js"/);
+  assert.match(html, /type="module" src="\.\/app\.js(?:\?v=\d+)?"/);
   assert.match(html, /capture="environment"/);
   assert.doesNotMatch(html, /firebase|firestore|firebaseConfig/i);
 

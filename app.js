@@ -8,9 +8,9 @@ import {
   sanitizeAvatarData,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js';
+} from './config-utils.js?v=6';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=6';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=6';
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';
@@ -1002,11 +1002,15 @@ function renderDistrictChips() {
   }
 }
 
-function setFormDistrict(value) {
+function setFormDistrict(value, { scrollIntoView = false } = {}) {
   state.selectedDistrict = value;
   el.selectedDistrictText.textContent = value || 'Chưa chọn';
   for (const btn of el.districtChips.querySelectorAll('.chip')) {
-    btn.classList.toggle('selected', btn.dataset.value === value);
+    const isMatch = btn.dataset.value === value;
+    btn.classList.toggle('selected', isMatch);
+    if (isMatch && scrollIntoView) {
+      btn.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
   }
 }
 
@@ -1296,30 +1300,40 @@ async function fillCurrentLocation() {
     const { latitude, longitude } = pos.coords;
     setCoords({ lat: Number(latitude.toFixed(6)), lng: Number(longitude.toFixed(6)) });
 
-    const resp = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
-        latitude
-      )}&lon=${encodeURIComponent(longitude)}&accept-language=vi`
-    );
-    if (!resp.ok) throw new Error('Reverse geocode failed');
-    const geo = await resp.json();
-    const addr = geo.address || {};
+    let addr = {};
+    let displayName = '';
+    try {
+      const resp = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+          latitude
+        )}&lon=${encodeURIComponent(longitude)}&accept-language=vi`
+      );
+      if (resp.ok) {
+        const geo = await resp.json();
+        addr = geo.address || {};
+        displayName = geo.display_name || '';
+      }
+    } catch {
+      // Fall back to coordinate-based district detection below
+    }
 
     const street = [addr.house_number, addr.road].filter(Boolean).join(' ');
     const ward =
       addr.suburb || addr.city_district || addr.quarter || addr.neighbourhood || addr.village || '';
-    const shortAddress = [street, ward].filter(Boolean).join(', ') || geo.display_name || '';
+    const shortAddress = [street, ward].filter(Boolean).join(', ') || displayName;
 
     if (shortAddress) el.addressInput.value = shortAddress;
     const matched = resolveDistrictFromGeocode({
       address: addr,
-      displayName: geo.display_name || '',
+      displayName,
       lat: latitude,
       lng: longitude,
     });
     if (matched) {
-      setFormDistrict(matched);
+      setFormDistrict(matched, { scrollIntoView: true });
       showToast(`Đã tự chọn: ${matched}`, 'success');
+    } else if (!shortAddress) {
+      showToast('Đã gắn vị trí quán, bạn nhập thêm địa chỉ nhé');
     }
   } catch {
     showToast('Chưa lấy được vị trí, bạn nhập tay địa chỉ nhé');
