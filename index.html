@@ -7,65 +7,148 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1"
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="theme-color" content="#0c0c0f" />
-    <title>Food Locket — Chia sẻ quán ngon theo quận</title>
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Food Locket — Quán ngon theo quận</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <main class="app">
+      <!-- TOP BAR -->
       <header class="topbar">
-        <div class="brand">
-          <div class="brand-dot">📸</div>
-          <div>
-            <div class="brand-title">Food Locket</div>
-            <div class="brand-sub">Chụp quán · Chia theo quận</div>
-          </div>
-        </div>
-        <div class="top-actions">
-          <button id="modePillBtn" class="pill-btn" type="button">⚡ Demo</button>
-          <button id="shareLinkBtn" class="pill-btn" type="button">🔗 Share</button>
-        </div>
+        <button id="menuDistrictBtn" class="icon-circle" type="button" aria-label="Chọn quận">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="5" y1="7" x2="19" y2="7" />
+            <line x1="5" y1="12" x2="19" y2="12" />
+            <line x1="5" y1="17" x2="19" y2="17" />
+          </svg>
+        </button>
+
+        <button id="brandResetBtn" class="brand-mark" type="button" aria-label="Food Locket">
+          <svg viewBox="0 0 28 28" fill="currentColor">
+            <path d="M14 1.5l2.5 6.4 6.2-3.1-1.9 6.6 6.7 1.8-5.7 3.9 3.6 5.9-6.8-.9-1.1 6.7-3.5-5.9-6.2 3.1 1.9-6.6-6.7-1.8 5.7-3.9-3.6-5.9 6.8.9L14 1.5z" />
+          </svg>
+        </button>
+
+        <button id="shareTopBtn" class="icon-circle" type="button" aria-label="Chia sẻ link">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          <span id="liveDot" class="live-indicator"></span>
+        </button>
       </header>
 
-      <div id="demoBanner" class="banner warn hidden">
-        <span>Đang ở chế độ xem thử trên máy. Nối Firebase (Free) để bạn bè dùng chung realtime.</span>
-        <button id="openSetupFromBanner" class="pill-btn" type="button">Cài Firebase</button>
+      <!-- HORIZONTAL OVAL STORY / DISTRICT STRIP -->
+      <section id="storyStrip" class="story-strip" aria-label="Lọc nhanh theo quận"></section>
+
+      <!-- ACTIVE FILTER BAR -->
+      <div id="activeFilterRow" class="active-filter-row hidden">
+        <span id="activeFilterLabel" class="active-filter-tag"></span>
+        <button id="clearFilterBtn" class="clear-filter-btn" type="button">Xem tất cả</button>
       </div>
 
-      <nav class="tabs" role="tablist">
-        <button id="tabCaptureBtn" class="tab-btn active" type="button">📷 Chụp &amp; Gửi</button>
-        <button id="tabFeedBtn" class="tab-btn" type="button">🍜 Feed &amp; Quận</button>
-      </nav>
+      <!-- VIEW 1: FEED -->
+      <section id="feedView" class="feed-section">
+        <div id="feedList" class="feed-list"></div>
+      </section>
 
-      <!-- TAB 1: CAPTURE -->
-      <section id="captureView">
-        <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden />
-        <input id="galleryInput" type="file" accept="image/*" hidden />
+      <!-- VIEW 2: EXPLORE BY DISTRICT & SEARCH -->
+      <section id="exploreView" class="explore-view hidden">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7" />
+            <line x1="20" y1="20" x2="16.65" y2="16.65" />
+          </svg>
+          <input
+            id="searchInput"
+            class="search-input"
+            type="search"
+            placeholder="Tìm tên quán, địa chỉ hoặc quận..."
+          />
+        </div>
+        <div id="districtBoard" class="district-sections"></div>
+      </section>
+    </main>
 
-        <div id="locketFrame" class="locket-frame" role="button" tabindex="0">
-          <div id="emptyPrompt" class="empty-prompt">
-            <div class="camera-circle">📷</div>
-            <div class="camera-label">Chụp ảnh quán / món</div>
-            <div class="camera-hint">Chạm vào đây để mở camera điện thoại</div>
-          </div>
-          <img id="previewImg" class="locket-preview hidden" alt="Ảnh xem trước" />
-          <button id="retakeBtn" class="retake-badge hidden" type="button">📷 Chụp lại</button>
+    <!-- FLOATING BOTTOM GLASS DOCK -->
+    <div class="bottom-fade"></div>
+    <nav class="bottom-dock" aria-label="Điều hướng chính">
+      <div class="dock-group">
+        <button id="dockFeedBtn" class="dock-btn active" type="button" aria-label="Bảng tin">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm2.6 12.6-5.8 2.2 2.2-5.8 5.8-2.2z" />
+          </svg>
+        </button>
+
+        <button id="dockAddBtn" class="dock-btn" type="button" aria-label="Chụp & gửi quán mới">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="14" height="14" rx="3.5" />
+            <circle cx="8" cy="9" r="1.4" fill="currentColor" stroke="none" />
+            <path d="M3.5 15l4-4 3.2 3.2 2.2-2.2 3.6 3.5" />
+            <line x1="19" y1="15" x2="19" y2="21" />
+            <line x1="16" y1="18" x2="22" y2="18" />
+          </svg>
+        </button>
+
+        <button id="dockExploreBtn" class="dock-btn" type="button" aria-label="Chia theo quận">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="7" x2="10" y2="7" />
+            <line x1="4" y1="12" x2="8" y2="12" />
+            <line x1="4" y1="17" x2="10" y2="17" />
+            <circle cx="15" cy="12" r="4.2" />
+            <line x1="18.2" y1="15.2" x2="21" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <button id="dockProfileBtn" class="dock-avatar-btn" type="button" aria-label="Tên của bạn & chia sẻ">
+        <span id="dockAvatarInitial">F</span>
+      </button>
+    </nav>
+
+    <!-- TOAST -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- HIDDEN FILE INPUTS -->
+    <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden />
+    <input id="galleryInput" type="file" accept="image/*" hidden />
+
+    <!-- CAPTURE / SUBMIT MODAL SHEET -->
+    <div id="captureModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-sheet">
+        <div class="sheet-handle"></div>
+        <div class="modal-head">
+          <div class="modal-title">Chia sẻ quán ngon</div>
+          <button id="closeCaptureBtn" class="close-btn" type="button">✕</button>
         </div>
 
-        <div class="photo-actions">
-          <button id="pickGalleryBtn" class="ghost-btn" type="button">🖼️ Chọn từ thư viện</button>
+        <div id="captureBox" class="capture-box" role="button" tabindex="0">
+          <div id="capturePrompt" class="capture-prompt">
+            <div class="capture-icon-circle">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+            </div>
+            <div class="capture-label">Chụp ảnh quán / món ăn</div>
+            <div class="capture-hint">Chạm để mở thẳng camera điện thoại</div>
+          </div>
+          <img id="previewImg" class="capture-preview hidden" alt="Ảnh xem trước" />
+          <button id="retakeBtn" class="retake-btn hidden" type="button">Chụp lại</button>
+        </div>
+
+        <div class="photo-bar">
+          <button id="pickGalleryBtn" class="subtle-btn" type="button">Chọn từ thư viện</button>
           <span id="photoMeta" class="photo-meta">Chưa có ảnh</span>
         </div>
 
         <form id="spotForm" novalidate>
           <div class="field">
-            <label class="field-label" for="nameInput">
-              <span>🍜 Tên quán / Món ngon</span>
-            </label>
+            <label class="field-label" for="nameInput">Tên quán / Món ngon</label>
             <input
               id="nameInput"
-              class="text-input"
+              class="soft-input"
               type="text"
               placeholder="VD: Bánh mì chảo Cô Ba"
               maxlength="120"
@@ -74,96 +157,102 @@
           </div>
 
           <div class="field">
-            <label class="field-label" for="addressInput">
-              <span>📍 Địa chỉ</span>
-            </label>
+            <label class="field-label" for="addressInput">Địa chỉ</label>
             <div class="input-row">
               <input
                 id="addressInput"
-                class="text-input"
+                class="soft-input"
                 type="text"
                 placeholder="Số nhà, tên đường, phường..."
                 maxlength="240"
                 required
               />
-              <button id="locateBtn" class="loc-btn" type="button">📍 Vị trí</button>
+              <button id="locateBtn" class="gps-btn" type="button">📍 Vị trí</button>
             </div>
           </div>
 
           <div class="field">
             <div class="field-label">
-              <span>🏙️ Chọn Quận</span>
-              <span id="selectedDistrictText" style="color: var(--amber)">Chưa chọn</span>
+              <span>Chọn quận</span>
+              <span id="selectedDistrictText" style="color: var(--ink)">Chưa chọn</span>
             </div>
-            <div id="districtGrid" class="district-grid"></div>
+            <div id="districtChips" class="district-chips"></div>
           </div>
 
-          <div class="field">
-            <label class="field-label" for="authorInput">
-              <span>👤 Tên bạn (tuỳ chọn, tự nhớ cho lần sau)</span>
-            </label>
-            <input
-              id="authorInput"
-              class="text-input"
-              type="text"
-              placeholder="VD: Đức Anh, Minh..."
-              maxlength="40"
-            />
-          </div>
-
-          <button id="submitBtn" class="submit-btn" type="submit">🚀 Gửi quán lên Locket</button>
+          <button id="submitBtn" class="submit-pill" type="submit">Gửi quán</button>
+          <div id="formError" class="inline-error hidden"></div>
         </form>
+      </div>
+    </div>
 
-        <div id="statusBanner" class="banner hidden"></div>
-      </section>
-
-      <!-- TAB 2: FEED -->
-      <section id="feedView" class="hidden">
-        <div class="subtabs">
-          <button id="modeStreamBtn" class="subtab-btn active" type="button">📸 Feed mới nhất</button>
-          <button id="modeDistrictBtn" class="subtab-btn" type="button">📍 Chia theo Quận</button>
-        </div>
-        <div id="feedFilters" class="filter-strip"></div>
-        <div id="feedContainer" class="feed-list"></div>
-      </section>
-    </main>
-
-    <!-- Firebase Setup Modal -->
-    <div id="setupModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <!-- PROFILE & SHARE SHEET -->
+    <div id="profileModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
       <div class="modal-sheet">
+        <div class="sheet-handle"></div>
         <div class="modal-head">
-          <div class="modal-title">🔥 Kết nối Firebase Firestore (Free)</div>
-          <button id="closeSetupBtn" class="close-btn" type="button">✕</button>
+          <div class="modal-title">Cài đặt &amp; Chia sẻ</div>
+          <button id="closeProfileBtn" class="close-btn" type="button">✕</button>
         </div>
-        <ol class="steps-list">
-          <li>Vào <b>console.firebase.google.com</b> → Tạo Project (miễn phí Spark, không cần thẻ).</li>
-          <li>Vào <b>Build → Firestore Database → Create database</b> (chọn <b>Start in test mode</b>).</li>
-          <li>Vào <b>Project settings → Your apps → Web (&lt;/&gt;)</b> → copy đoạn <code>firebaseConfig</code> dán vào ô dưới (hoặc gửi thẳng cho trợ lý AI để gắn cố định vào GitHub!).</li>
-        </ol>
-        <textarea
-          id="configTextarea"
-          class="textarea-input"
-          rows="6"
-          placeholder="Dán đoạn const firebaseConfig = { apiKey: ..., projectId: ..., appId: ... } vào đây"
-        ></textarea>
-        <div id="setupMsg" class="banner hidden"></div>
-        <div class="modal-actions">
-          <button id="saveConfigBtn" class="submit-btn" style="margin-top: 0" type="button">
-            Lưu &amp; Kết nối
+
+        <div class="field">
+          <label class="field-label" for="authorInput">Tên hiển thị của bạn khi gửi quán</label>
+          <input
+            id="authorInput"
+            class="soft-input"
+            type="text"
+            placeholder="VD: Đức Anh, Minh, Linh..."
+            maxlength="40"
+          />
+        </div>
+
+        <div class="sheet-menu">
+          <button id="copyLinkMenuBtn" class="sheet-menu-btn" type="button">
+            <span>Copy link gửi bạn bè</span>
+            <span>↗</span>
           </button>
-          <button id="clearConfigBtn" class="ghost-btn" type="button">Về Demo</button>
+          <button id="toggleSavedFilterBtn" class="sheet-menu-btn" type="button">
+            <span id="savedFilterLabel">Xem các quán đã thả tim</span>
+            <span>♥</span>
+          </button>
+          <button id="openFirebaseBtn" class="sheet-menu-btn" type="button">
+            <span id="firebaseStatusLabel">Trạng thái: Live Firestore</span>
+            <span>⚙️</span>
+          </button>
         </div>
       </div>
     </div>
 
-    <!-- Spot Detail Modal (for District Grid cards) -->
+    <!-- FIREBASE CONFIG MODAL (Optional Override) -->
+    <div id="firebaseModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-sheet">
+        <div class="sheet-handle"></div>
+        <div class="modal-head">
+          <div class="modal-title">Cấu hình Firebase</div>
+          <button id="closeFirebaseBtn" class="close-btn" type="button">✕</button>
+        </div>
+        <div class="field">
+          <label class="field-label" for="configTextarea">firebaseConfig (JSON hoặc JS)</label>
+          <textarea id="configTextarea" class="soft-textarea" rows="6"></textarea>
+        </div>
+        <div style="display: flex; gap: 8px">
+          <button id="saveConfigBtn" class="submit-pill" style="margin-top: 0" type="button">
+            Lưu cấu hình
+          </button>
+          <button id="resetConfigBtn" class="subtle-btn" type="button">Mặc định</button>
+        </div>
+        <div id="configError" class="inline-error hidden"></div>
+      </div>
+    </div>
+
+    <!-- POST ACTION / DETAIL SHEET -->
     <div id="detailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
       <div class="modal-sheet">
+        <div class="sheet-handle"></div>
         <div class="modal-head">
-          <div class="modal-title">Chi tiết quán</div>
+          <div id="detailTitle" class="modal-title">Chi tiết quán</div>
           <button id="closeDetailBtn" class="close-btn" type="button">✕</button>
         </div>
-        <div id="detailBody"></div>
+        <div id="detailContent"></div>
       </div>
     </div>
 

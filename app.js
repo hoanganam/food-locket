@@ -11,49 +11,29 @@ import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js';
 const STORAGE_CONFIG_KEY = 'food_locket_firebase_cfg_v1';
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_AUTHOR_KEY = 'food_locket_author_v1';
+const STORAGE_LIKES_KEY = 'food_locket_likes_v1';
 const FIREBASE_SDK_VERSION = '11.4.0';
 
-const DEMO_SAMPLE_SPOTS = [
-  {
-    id: 'demo-1',
-    name: 'Bánh mì chảo xíu mại [Mẫu]',
-    address: '123 Nguyễn Trãi, P. Bến Thành',
-    district: 'Quận 1',
-    author: 'Minh',
-    createdAtMs: Date.now() - 25 * 60 * 1000,
-    photoData: makeDemoSvgDataUrl('🥖', 'Bánh mì chảo', '#ff7a00'),
-  },
-  {
-    id: 'demo-2',
-    name: 'Bún đậu mắm tôm mẹt [Mẫu]',
-    address: '45 Phan Văn Trị, P.7',
-    district: 'Gò Vấp',
-    author: 'Linh',
-    createdAtMs: Date.now() - 95 * 60 * 1000,
-    photoData: makeDemoSvgDataUrl('🥢', 'Bún đậu', '#ffb800'),
-  },
-  {
-    id: 'demo-3',
-    name: 'Phở bò tái nạm [Mẫu]',
-    address: '88 Nguyễn Gia Trí (D2), P.25',
-    district: 'Bình Thạnh',
-    author: 'An',
-    createdAtMs: Date.now() - 4 * 60 * 60 * 1000,
-    photoData: makeDemoSvgDataUrl('🍜', 'Phở bò Sài Gòn', '#fb7185'),
-  },
-];
-
-function makeDemoSvgDataUrl(emoji, caption, accent) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
-    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#22222c"/><stop offset="100%" stop-color="#131318"/></linearGradient></defs>
-    <rect width="600" height="600" fill="url(#g)"/>
-    <circle cx="300" cy="255" r="118" fill="${accent}" fill-opacity="0.18"/>
-    <text x="300" y="290" text-anchor="middle" font-size="130">${emoji}</text>
-    <text x="300" y="435" text-anchor="middle" fill="#f7f7f9" font-family="sans-serif" font-size="30" font-weight="700">${caption}</text>
-    <text x="300" y="476" text-anchor="middle" fill="#9b9ba8" font-family="sans-serif" font-size="20">Ảnh mẫu xem trước</text>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
+const SHORT_DISTRICT = {
+  'Quận 1': 'Q.1',
+  'Quận 3': 'Q.3',
+  'Quận 4': 'Q.4',
+  'Quận 5': 'Q.5',
+  'Quận 6': 'Q.6',
+  'Quận 7': 'Q.7',
+  'Quận 8': 'Q.8',
+  'Quận 10': 'Q.10',
+  'Quận 11': 'Q.11',
+  'Quận 12': 'Q.12',
+  'Bình Thạnh': 'B.Thạnh',
+  'Phú Nhuận': 'P.Nhuận',
+  'Gò Vấp': 'Gò Vấp',
+  'Tân Bình': 'T.Bình',
+  'Tân Phú': 'T.Phú',
+  'Bình Tân': 'B.Tân',
+  'TP. Thủ Đức': 'Thủ Đức',
+  'Khu vực khác': 'Khác',
+};
 
 const state = {
   activeConfig: null,
@@ -62,26 +42,42 @@ const state = {
   firestoreApi: null,
   unsubscribe: null,
   spots: [],
+  activeTab: 'feed',
+  districtFilter: '',
+  onlyLiked: false,
+  searchQuery: '',
   selectedDistrict: '',
-  feedMode: 'stream',
-  feedDistrictFilter: '',
   photoData: '',
   isSubmitting: false,
+  likedIds: loadLikedIds(),
 };
 
 const el = {
-  modePillBtn: document.getElementById('modePillBtn'),
-  shareLinkBtn: document.getElementById('shareLinkBtn'),
-  demoBanner: document.getElementById('demoBanner'),
-  openSetupFromBanner: document.getElementById('openSetupFromBanner'),
-  tabCaptureBtn: document.getElementById('tabCaptureBtn'),
-  tabFeedBtn: document.getElementById('tabFeedBtn'),
-  captureView: document.getElementById('captureView'),
+  menuDistrictBtn: document.getElementById('menuDistrictBtn'),
+  brandResetBtn: document.getElementById('brandResetBtn'),
+  shareTopBtn: document.getElementById('shareTopBtn'),
+  liveDot: document.getElementById('liveDot'),
+  storyStrip: document.getElementById('storyStrip'),
+  activeFilterRow: document.getElementById('activeFilterRow'),
+  activeFilterLabel: document.getElementById('activeFilterLabel'),
+  clearFilterBtn: document.getElementById('clearFilterBtn'),
   feedView: document.getElementById('feedView'),
+  feedList: document.getElementById('feedList'),
+  exploreView: document.getElementById('exploreView'),
+  searchInput: document.getElementById('searchInput'),
+  districtBoard: document.getElementById('districtBoard'),
+  dockFeedBtn: document.getElementById('dockFeedBtn'),
+  dockAddBtn: document.getElementById('dockAddBtn'),
+  dockExploreBtn: document.getElementById('dockExploreBtn'),
+  dockProfileBtn: document.getElementById('dockProfileBtn'),
+  dockAvatarInitial: document.getElementById('dockAvatarInitial'),
+  toast: document.getElementById('toast'),
   cameraInput: document.getElementById('cameraInput'),
   galleryInput: document.getElementById('galleryInput'),
-  locketFrame: document.getElementById('locketFrame'),
-  emptyPrompt: document.getElementById('emptyPrompt'),
+  captureModal: document.getElementById('captureModal'),
+  closeCaptureBtn: document.getElementById('closeCaptureBtn'),
+  captureBox: document.getElementById('captureBox'),
+  capturePrompt: document.getElementById('capturePrompt'),
   previewImg: document.getElementById('previewImg'),
   retakeBtn: document.getElementById('retakeBtn'),
   pickGalleryBtn: document.getElementById('pickGalleryBtn'),
@@ -89,26 +85,61 @@ const el = {
   spotForm: document.getElementById('spotForm'),
   nameInput: document.getElementById('nameInput'),
   addressInput: document.getElementById('addressInput'),
-  authorInput: document.getElementById('authorInput'),
   locateBtn: document.getElementById('locateBtn'),
-  districtGrid: document.getElementById('districtGrid'),
+  districtChips: document.getElementById('districtChips'),
   selectedDistrictText: document.getElementById('selectedDistrictText'),
   submitBtn: document.getElementById('submitBtn'),
-  statusBanner: document.getElementById('statusBanner'),
-  modeStreamBtn: document.getElementById('modeStreamBtn'),
-  modeDistrictBtn: document.getElementById('modeDistrictBtn'),
-  feedFilters: document.getElementById('feedFilters'),
-  feedContainer: document.getElementById('feedContainer'),
-  setupModal: document.getElementById('setupModal'),
-  closeSetupBtn: document.getElementById('closeSetupBtn'),
+  formError: document.getElementById('formError'),
+  profileModal: document.getElementById('profileModal'),
+  closeProfileBtn: document.getElementById('closeProfileBtn'),
+  authorInput: document.getElementById('authorInput'),
+  copyLinkMenuBtn: document.getElementById('copyLinkMenuBtn'),
+  toggleSavedFilterBtn: document.getElementById('toggleSavedFilterBtn'),
+  savedFilterLabel: document.getElementById('savedFilterLabel'),
+  openFirebaseBtn: document.getElementById('openFirebaseBtn'),
+  firebaseStatusLabel: document.getElementById('firebaseStatusLabel'),
+  firebaseModal: document.getElementById('firebaseModal'),
+  closeFirebaseBtn: document.getElementById('closeFirebaseBtn'),
   configTextarea: document.getElementById('configTextarea'),
   saveConfigBtn: document.getElementById('saveConfigBtn'),
-  clearConfigBtn: document.getElementById('clearConfigBtn'),
-  setupMsg: document.getElementById('setupMsg'),
+  resetConfigBtn: document.getElementById('resetConfigBtn'),
+  configError: document.getElementById('configError'),
   detailModal: document.getElementById('detailModal'),
   closeDetailBtn: document.getElementById('closeDetailBtn'),
-  detailBody: document.getElementById('detailBody'),
+  detailTitle: document.getElementById('detailTitle'),
+  detailContent: document.getElementById('detailContent'),
 };
+
+let toastTimer = null;
+
+function showToast(message) {
+  el.toast.textContent = message;
+  el.toast.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.toast.classList.add('hidden'), 2600);
+}
+
+function loadLikedIds() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(STORAGE_LIKES_KEY) || '[]');
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveLikedIds() {
+  localStorage.setItem(STORAGE_LIKES_KEY, JSON.stringify([...state.likedIds]));
+}
+
+function getAuthorName() {
+  return (localStorage.getItem(STORAGE_AUTHOR_KEY) || '').trim();
+}
+
+function updateAvatarBadge() {
+  const name = getAuthorName();
+  el.dockAvatarInitial.textContent = name ? name.charAt(0).toUpperCase() : 'F';
+}
 
 function resolveInitialConfig() {
   const hash = window.location.hash || '';
@@ -145,54 +176,524 @@ function getShareUrl() {
   return baseUrl;
 }
 
-function showBanner(type, message) {
-  el.statusBanner.className = `banner ${type}`;
-  el.statusBanner.textContent = message;
-  el.statusBanner.classList.remove('hidden');
+function buildGoogleMapsUrl(spot) {
+  const q = encodeURIComponent(`${spot.name} ${spot.address} ${spot.district}`.trim());
+  return `https://www.google.com/maps/search/?api=1&query=${q}`;
 }
 
-function hideBanner() {
-  el.statusBanner.classList.add('hidden');
+function formatRelativeTime(ms) {
+  if (!ms) return 'Vừa xong';
+  const diffMin = Math.floor((Date.now() - ms) / 60000);
+  if (diffMin < 1) return 'Vừa xong';
+  if (diffMin < 60) return `${diffMin} phút trước`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} giờ trước`;
+  const diffDay = Math.floor(diffHour / 24);
+  return `${diffDay} ngày trước`;
 }
 
-function setDistrict(value) {
+function getInitial(name) {
+  const clean = String(name || '').trim();
+  return clean ? clean.charAt(0).toUpperCase() : '🍜';
+}
+
+function switchTab(tab) {
+  state.activeTab = tab;
+  const isFeed = tab === 'feed';
+  el.feedView.classList.toggle('hidden', !isFeed);
+  el.exploreView.classList.toggle('hidden', isFeed);
+  el.dockFeedBtn.classList.toggle('active', isFeed);
+  el.dockExploreBtn.classList.toggle('active', !isFeed);
+  renderAll();
+}
+
+function setDistrictFilter(district) {
+  state.onlyLiked = false;
+  state.districtFilter = state.districtFilter === district ? '' : district;
+  if (state.activeTab !== 'feed') {
+    switchTab('feed');
+  } else {
+    renderAll();
+  }
+}
+
+function renderStoryStrip() {
+  el.storyStrip.replaceChildren();
+
+  // First oval: Quick Add / Camera Snap
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  addBtn.className = 'story-item';
+  addBtn.addEventListener('click', openCaptureModal);
+
+  const addOval = document.createElement('div');
+  addOval.className = 'story-oval';
+
+  const addClip = document.createElement('div');
+  addClip.className = 'story-oval-clip story-oval-add';
+  addClip.innerHTML =
+    '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+
+  const addBadge = document.createElement('span');
+  addBadge.className = 'story-badge dark';
+  addBadge.textContent = '+';
+
+  addOval.appendChild(addClip);
+  addOval.appendChild(addBadge);
+
+  const addLabel = document.createElement('span');
+  addLabel.className = 'story-label';
+  addLabel.textContent = 'Chụp mới';
+
+  addBtn.appendChild(addOval);
+  addBtn.appendChild(addLabel);
+  el.storyStrip.appendChild(addBtn);
+
+  // District ovals populated from real spots (latest photo per district)
+  const latestByDistrict = new Map();
+  const countByDistrict = new Map();
+  for (const spot of state.spots) {
+    countByDistrict.set(spot.district, (countByDistrict.get(spot.district) || 0) + 1);
+    if (!latestByDistrict.has(spot.district)) {
+      latestByDistrict.set(spot.district, spot);
+    }
+  }
+
+  for (const d of DISTRICTS) {
+    const sample = latestByDistrict.get(d.value);
+    if (!sample) continue;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `story-item ${state.districtFilter === d.value ? 'active' : ''}`;
+    btn.addEventListener('click', () => setDistrictFilter(d.value));
+
+    const oval = document.createElement('div');
+    oval.className = 'story-oval';
+
+    const clip = document.createElement('div');
+    clip.className = 'story-oval-clip';
+
+    if (sample.photoData && sample.photoData.startsWith('data:image/')) {
+      const img = document.createElement('img');
+      img.className = 'story-oval-img';
+      img.src = sample.photoData;
+      img.alt = d.value;
+      clip.appendChild(img);
+    }
+
+    const badge = document.createElement('span');
+    badge.className = `story-badge ${state.districtFilter === d.value ? 'dark' : ''}`;
+    badge.textContent = String(countByDistrict.get(d.value) || 1);
+
+    oval.appendChild(clip);
+    oval.appendChild(badge);
+
+    const label = document.createElement('span');
+    label.className = 'story-label';
+    label.textContent = SHORT_DISTRICT[d.value] || d.label;
+
+    btn.appendChild(oval);
+    btn.appendChild(label);
+    el.storyStrip.appendChild(btn);
+  }
+}
+
+function renderActiveFilterBar() {
+  if (state.activeTab !== 'feed' || (!state.districtFilter && !state.onlyLiked)) {
+    el.activeFilterRow.classList.add('hidden');
+    return;
+  }
+
+  el.activeFilterLabel.textContent = state.onlyLiked
+    ? 'Quán bạn đã thả tim'
+    : `Đang lọc: ${state.districtFilter}`;
+  el.activeFilterRow.classList.remove('hidden');
+}
+
+async function shareSpot(spot) {
+  const shareText = `${spot.name} — ${spot.address} (${spot.district})`;
+  const url = getShareUrl();
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: spot.name, text: shareText, url });
+      return;
+    } catch {
+      // user cancelled or unsupported
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(`${shareText}\n${url}`);
+    showToast('Đã copy thông tin quán & link');
+  } catch {
+    showToast(shareText);
+  }
+}
+
+function openSpotActions(spot) {
+  el.detailTitle.textContent = spot.name;
+  el.detailContent.replaceChildren();
+
+  const sub = document.createElement('p');
+  sub.style.cssText = 'margin: 0 0 14px; font-size: 13.5px; color: var(--muted-2); line-height: 1.45;';
+  sub.textContent = `${spot.district} · ${spot.address} · chia sẻ bởi ${spot.author || 'Ẩn danh'}`;
+  el.detailContent.appendChild(sub);
+
+  if (spot.photoData && spot.photoData.startsWith('data:image/')) {
+    const frame = document.createElement('div');
+    frame.className = 'post-photo-frame';
+    frame.style.marginBottom = '14px';
+    const img = document.createElement('img');
+    img.className = 'post-photo';
+    img.src = spot.photoData;
+    img.alt = spot.name;
+    frame.appendChild(img);
+    el.detailContent.appendChild(frame);
+  }
+
+  const menu = document.createElement('div');
+  menu.className = 'sheet-menu';
+
+  const mapLink = document.createElement('a');
+  mapLink.className = 'sheet-menu-btn';
+  mapLink.href = buildGoogleMapsUrl(spot);
+  mapLink.target = '_blank';
+  mapLink.rel = 'noopener noreferrer';
+  mapLink.innerHTML = '<span>Mở chỉ đường Google Maps</span><span>↗</span>';
+  menu.appendChild(mapLink);
+
+  const copyAddr = document.createElement('button');
+  copyAddr.type = 'button';
+  copyAddr.className = 'sheet-menu-btn';
+  copyAddr.innerHTML = '<span>Copy địa chỉ quán</span><span>📋</span>';
+  copyAddr.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(`${spot.address}, ${spot.district}`);
+      showToast('Đã copy địa chỉ');
+    } catch {
+      showToast(spot.address);
+    }
+    el.detailModal.classList.add('hidden');
+  });
+  menu.appendChild(copyAddr);
+
+  const shareBtn = document.createElement('button');
+  shareBtn.type = 'button';
+  shareBtn.className = 'sheet-menu-btn';
+  shareBtn.innerHTML = '<span>Chia sẻ quán này</span><span>↗</span>';
+  shareBtn.addEventListener('click', () => {
+    el.detailModal.classList.add('hidden');
+    shareSpot(spot);
+  });
+  menu.appendChild(shareBtn);
+
+  el.detailContent.appendChild(menu);
+  el.detailModal.classList.remove('hidden');
+}
+
+function buildPostCard(spot) {
+  const card = document.createElement('article');
+  card.className = 'post-card';
+
+  // Header
+  const head = document.createElement('div');
+  head.className = 'post-head';
+
+  const authorWrap = document.createElement('div');
+  authorWrap.className = 'post-author-wrap';
+
+  const avatar = document.createElement('div');
+  avatar.className = 'post-avatar';
+  avatar.textContent = getInitial(spot.author || spot.name);
+
+  const meta = document.createElement('div');
+  meta.className = 'post-meta';
+
+  const title = document.createElement('h3');
+  title.className = 'post-title';
+  title.textContent = spot.name;
+
+  const sub = document.createElement('p');
+  sub.className = 'post-sub';
+  const authorLabel = spot.author && spot.author !== 'Ẩn danh' ? `bởi ${spot.author}` : '';
+  sub.textContent = [spot.address, authorLabel, formatRelativeTime(spot.createdAtMs)]
+    .filter(Boolean)
+    .join(' · ');
+
+  meta.appendChild(title);
+  meta.appendChild(sub);
+  authorWrap.appendChild(avatar);
+  authorWrap.appendChild(meta);
+
+  const moreBtn = document.createElement('button');
+  moreBtn.type = 'button';
+  moreBtn.className = 'more-btn';
+  moreBtn.setAttribute('aria-label', 'Tuỳ chọn quán');
+  moreBtn.innerHTML =
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+  moreBtn.addEventListener('click', () => openSpotActions(spot));
+
+  head.appendChild(authorWrap);
+  head.appendChild(moreBtn);
+
+  // Unobstructed Photo Frame
+  const photoFrame = document.createElement('div');
+  photoFrame.className = 'post-photo-frame';
+  if (spot.photoData && spot.photoData.startsWith('data:image/')) {
+    const img = document.createElement('img');
+    img.className = 'post-photo';
+    img.src = spot.photoData;
+    img.alt = spot.name;
+    img.loading = 'lazy';
+    photoFrame.appendChild(img);
+  }
+
+  // Minimal Footer Bar
+  const actions = document.createElement('div');
+  actions.className = 'post-actions';
+
+  const leftActions = document.createElement('div');
+  leftActions.className = 'post-actions-left';
+
+  const isLiked = state.likedIds.has(spot.id);
+  const likeBtn = document.createElement('button');
+  likeBtn.type = 'button';
+  likeBtn.className = `action-btn ${isLiked ? 'liked' : ''}`;
+  likeBtn.setAttribute('aria-label', 'Lưu yêu thích');
+  likeBtn.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>';
+  likeBtn.addEventListener('click', () => {
+    if (state.likedIds.has(spot.id)) state.likedIds.delete(spot.id);
+    else state.likedIds.add(spot.id);
+    saveLikedIds();
+    renderFeed();
+  });
+
+  const districtBtn = document.createElement('button');
+  districtBtn.type = 'button';
+  districtBtn.className = 'district-inline-btn';
+  districtBtn.textContent = spot.district;
+  districtBtn.addEventListener('click', () => setDistrictFilter(spot.district));
+
+  const mapBtn = document.createElement('a');
+  mapBtn.className = 'action-btn';
+  mapBtn.href = buildGoogleMapsUrl(spot);
+  mapBtn.target = '_blank';
+  mapBtn.rel = 'noopener noreferrer';
+  mapBtn.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span>Maps</span>';
+
+  leftActions.appendChild(likeBtn);
+  leftActions.appendChild(districtBtn);
+  leftActions.appendChild(mapBtn);
+
+  const shareBtn = document.createElement('button');
+  shareBtn.type = 'button';
+  shareBtn.className = 'action-btn';
+  shareBtn.setAttribute('aria-label', 'Chia sẻ');
+  shareBtn.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>';
+  shareBtn.addEventListener('click', () => shareSpot(spot));
+
+  actions.appendChild(leftActions);
+  actions.appendChild(shareBtn);
+
+  card.appendChild(head);
+  card.appendChild(photoFrame);
+  card.appendChild(actions);
+  return card;
+}
+
+function renderFeed() {
+  el.feedList.replaceChildren();
+  renderActiveFilterBar();
+
+  let visible = state.spots;
+  if (state.onlyLiked) {
+    visible = visible.filter((s) => state.likedIds.has(s.id));
+  } else if (state.districtFilter) {
+    visible = visible.filter((s) => s.district === state.districtFilter);
+  }
+
+  if (!visible.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+
+    const title = document.createElement('h3');
+    title.className = 'empty-state-title';
+    title.textContent = state.onlyLiked
+      ? 'Chưa có quán nào được thả tim'
+      : state.districtFilter
+        ? `Chưa có quán ở ${state.districtFilter}`
+        : 'Chưa có quán ngon nào';
+
+    const sub = document.createElement('p');
+    sub.className = 'empty-state-sub';
+    sub.textContent = state.onlyLiked
+      ? 'Thả tim vào các quán bạn thích để lưu xem lại nhanh.'
+      : 'Chụp ảnh món đầu tiên và gắn địa chỉ để mở hàng cho nhóm bạn nhé.';
+
+    empty.appendChild(title);
+    empty.appendChild(sub);
+
+    if (!state.onlyLiked) {
+      const cta = document.createElement('button');
+      cta.type = 'button';
+      cta.className = 'primary-pill-btn';
+      cta.textContent = 'Chụp quán ngay';
+      cta.addEventListener('click', openCaptureModal);
+      empty.appendChild(cta);
+    }
+
+    el.feedList.appendChild(empty);
+    return;
+  }
+
+  for (const spot of visible) {
+    el.feedList.appendChild(buildPostCard(spot));
+  }
+}
+
+function renderDistrictBoard() {
+  el.districtBoard.replaceChildren();
+  const q = state.searchQuery.trim().toLowerCase();
+
+  const matching = q
+    ? state.spots.filter((s) =>
+        `${s.name} ${s.address} ${s.district} ${s.author}`.toLowerCase().includes(q)
+      )
+    : state.spots;
+
+  const byDistrict = new Map();
+  for (const spot of matching) {
+    if (!byDistrict.has(spot.district)) byDistrict.set(spot.district, []);
+    byDistrict.get(spot.district).push(spot);
+  }
+
+  let sectionsRendered = 0;
+
+  for (const d of DISTRICTS) {
+    const list = byDistrict.get(d.value);
+    if (!list?.length) continue;
+    sectionsRendered += 1;
+
+    const section = document.createElement('section');
+
+    const head = document.createElement('div');
+    head.className = 'district-section-head';
+
+    const title = document.createElement('div');
+    title.className = 'district-section-title';
+    title.textContent = d.value;
+
+    const count = document.createElement('div');
+    count.className = 'district-section-count';
+    count.textContent = `${list.length} quán`;
+
+    head.appendChild(title);
+    head.appendChild(count);
+    section.appendChild(head);
+
+    const grid = document.createElement('div');
+    grid.className = 'mini-grid';
+
+    for (const spot of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mini-card';
+      btn.addEventListener('click', () => openSpotActions(spot));
+
+      const wrap = document.createElement('div');
+      wrap.className = 'mini-photo-wrap';
+      if (spot.photoData && spot.photoData.startsWith('data:image/')) {
+        const img = document.createElement('img');
+        img.className = 'mini-photo';
+        img.src = spot.photoData;
+        img.alt = spot.name;
+        img.loading = 'lazy';
+        wrap.appendChild(img);
+      }
+
+      const name = document.createElement('div');
+      name.className = 'mini-title';
+      name.textContent = spot.name;
+
+      const addr = document.createElement('div');
+      addr.className = 'mini-addr';
+      addr.textContent = spot.address;
+
+      btn.appendChild(wrap);
+      btn.appendChild(name);
+      btn.appendChild(addr);
+      grid.appendChild(btn);
+    }
+
+    section.appendChild(grid);
+    el.districtBoard.appendChild(section);
+  }
+
+  if (!sectionsRendered) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    const title = document.createElement('h3');
+    title.className = 'empty-state-title';
+    title.textContent = q ? 'Không tìm thấy quán phù hợp' : 'Chưa có quán nào được chia sẻ';
+    const sub = document.createElement('p');
+    sub.className = 'empty-state-sub';
+    sub.textContent = q
+      ? 'Thử tìm bằng tên đường hoặc quận khác nhé.'
+      : 'Bấm nút ảnh ở thanh dưới để chụp và gửi quán đầu tiên.';
+    empty.appendChild(title);
+    empty.appendChild(sub);
+    el.districtBoard.appendChild(empty);
+  }
+}
+
+function renderAll() {
+  renderStoryStrip();
+  if (state.activeTab === 'feed') renderFeed();
+  else renderDistrictBoard();
+}
+
+function renderDistrictChips() {
+  el.districtChips.replaceChildren();
+  for (const d of DISTRICTS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `chip ${state.selectedDistrict === d.value ? 'selected' : ''}`;
+    btn.dataset.value = d.value;
+    btn.textContent = d.label;
+    btn.addEventListener('click', () => setFormDistrict(d.value));
+    el.districtChips.appendChild(btn);
+  }
+}
+
+function setFormDistrict(value) {
   state.selectedDistrict = value;
   el.selectedDistrictText.textContent = value || 'Chưa chọn';
-  for (const btn of el.districtGrid.querySelectorAll('.chip')) {
+  for (const btn of el.districtChips.querySelectorAll('.chip')) {
     btn.classList.toggle('selected', btn.dataset.value === value);
   }
 }
 
-function renderDistrictButtons() {
-  el.districtGrid.replaceChildren();
-  for (const d of DISTRICTS) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'chip';
-    btn.dataset.value = d.value;
-    btn.textContent = d.label;
-    btn.addEventListener('click', () => setDistrict(d.value));
-    el.districtGrid.appendChild(btn);
-  }
+function openCaptureModal() {
+  el.formError.classList.add('hidden');
+  el.captureModal.classList.remove('hidden');
 }
 
-function switchTab(tab) {
-  const isCapture = tab === 'capture';
-  el.tabCaptureBtn.classList.toggle('active', isCapture);
-  el.tabFeedBtn.classList.toggle('active', !isCapture);
-  el.captureView.classList.toggle('hidden', !isCapture);
-  el.feedView.classList.toggle('hidden', isCapture);
-  if (!isCapture) {
-    renderFeed();
-  }
-}
-
-function switchFeedMode(mode) {
-  state.feedMode = mode;
-  el.modeStreamBtn.classList.toggle('active', mode === 'stream');
-  el.modeDistrictBtn.classList.toggle('active', mode === 'district');
-  el.feedFilters.classList.toggle('hidden', mode !== 'stream');
-  renderFeed();
+function resetCaptureForm() {
+  state.photoData = '';
+  el.cameraInput.value = '';
+  el.galleryInput.value = '';
+  el.previewImg.src = '';
+  el.previewImg.classList.add('hidden');
+  el.capturePrompt.classList.remove('hidden');
+  el.retakeBtn.classList.add('hidden');
+  el.captureBox.classList.remove('has-photo');
+  el.photoMeta.textContent = 'Chưa có ảnh';
+  el.nameInput.value = '';
+  el.addressInput.value = '';
+  el.formError.classList.add('hidden');
 }
 
 async function compressPhotoForFirestore(file) {
@@ -206,9 +707,9 @@ async function compressPhotoForFirestore(file) {
     });
 
     const attempts = [
-      { maxDim: 720, quality: 0.78 },
-      { maxDim: 560, quality: 0.68 },
-      { maxDim: 440, quality: 0.6 },
+      { maxDim: 760, quality: 0.8 },
+      { maxDim: 600, quality: 0.7 },
+      { maxDim: 460, quality: 0.6 },
     ];
 
     for (const { maxDim, quality } of attempts) {
@@ -219,8 +720,7 @@ async function compressPhotoForFirestore(file) {
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, width, height);
+      canvas.getContext('2d').drawImage(img, 0, 0, width, height);
 
       const dataUrl = canvas.toDataURL('image/jpeg', quality);
       if (dataUrl.length <= 320_000) {
@@ -230,7 +730,6 @@ async function compressPhotoForFirestore(file) {
         };
       }
     }
-
     throw new Error('Ảnh quá lớn sau khi nén');
   } finally {
     URL.revokeObjectURL(objectUrl);
@@ -239,33 +738,33 @@ async function compressPhotoForFirestore(file) {
 
 async function handleFileSelected(file) {
   if (!file) return;
-  hideBanner();
+  el.formError.classList.add('hidden');
   el.photoMeta.textContent = 'Đang nén ảnh...';
   try {
     const { dataUrl, sizeKb } = await compressPhotoForFirestore(file);
     state.photoData = dataUrl;
     el.previewImg.src = dataUrl;
     el.previewImg.classList.remove('hidden');
-    el.emptyPrompt.classList.add('hidden');
+    el.capturePrompt.classList.add('hidden');
     el.retakeBtn.classList.remove('hidden');
-    el.locketFrame.classList.add('has-photo');
+    el.captureBox.classList.add('has-photo');
     el.photoMeta.textContent = `Sẵn sàng · ${sizeKb} KB`;
   } catch (err) {
     state.photoData = '';
     el.photoMeta.textContent = 'Lỗi đọc ảnh';
-    showBanner('error', err.message || 'Không đọc được ảnh này, bạn thử chụp lại nhé.');
+    el.formError.textContent = err.message || 'Không đọc được ảnh này, bạn thử chụp lại nhé.';
+    el.formError.classList.remove('hidden');
   }
 }
 
 async function fillCurrentLocation() {
   if (!navigator.geolocation) {
-    showBanner('warn', 'Trình duyệt chưa hỗ trợ GPS, bạn nhập tay địa chỉ nhé.');
+    showToast('Trình duyệt chưa hỗ trợ GPS');
     return;
   }
 
   el.locateBtn.disabled = true;
-  el.locateBtn.textContent = '⏳...';
-  hideBanner();
+  el.locateBtn.textContent = '...';
 
   try {
     const pos = await new Promise((resolve, reject) => {
@@ -293,9 +792,9 @@ async function fillCurrentLocation() {
 
     if (shortAddress) el.addressInput.value = shortAddress;
     const matched = matchDistrictFromText(`${districtText} ${geo.display_name || ''}`);
-    if (matched) setDistrict(matched);
+    if (matched) setFormDistrict(matched);
   } catch {
-    showBanner('warn', 'Chưa lấy được GPS (hãy bật quyền vị trí hoặc tự nhập địa chỉ).');
+    showToast('Chưa lấy được GPS, bạn nhập tay địa chỉ nhé');
   } finally {
     el.locateBtn.disabled = false;
     el.locateBtn.textContent = '📍 Vị trí';
@@ -305,11 +804,11 @@ async function fillCurrentLocation() {
 function loadDemoSpots() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_DEMO_SPOTS_KEY) || 'null');
-    if (Array.isArray(saved) && saved.length) return saved;
+    if (Array.isArray(saved)) return saved;
   } catch {
-    // fall back to defaults
+    // ignore
   }
-  return [...DEMO_SAMPLE_SPOTS];
+  return [];
 }
 
 function saveDemoSpots(spots) {
@@ -327,18 +826,16 @@ async function connectBackend() {
   state.configSource = resolved.source;
 
   if (!state.activeConfig) {
-    el.modePillBtn.textContent = '⚡ Demo · Cài Firebase';
-    el.modePillBtn.classList.remove('live');
-    el.demoBanner.classList.remove('hidden');
+    el.liveDot.classList.add('demo');
+    el.firebaseStatusLabel.textContent = 'Chế độ Demo · Cài Firebase';
     state.db = null;
     state.spots = loadDemoSpots();
-    renderFeed();
+    renderAll();
     return;
   }
 
-  el.modePillBtn.textContent = '● Live Firestore';
-  el.modePillBtn.classList.add('live');
-  el.demoBanner.classList.add('hidden');
+  el.liveDot.classList.remove('demo');
+  el.firebaseStatusLabel.textContent = `Live Firestore (${state.activeConfig.projectId})`;
 
   try {
     const [appMod, fsMod] = await Promise.all([
@@ -347,9 +844,8 @@ async function connectBackend() {
     ]);
 
     const appName = `food-locket-${state.activeConfig.projectId}`;
-    const existingApps = appMod.getApps();
     const app =
-      existingApps.find((a) => a.name === appName) ||
+      appMod.getApps().find((a) => a.name === appName) ||
       appMod.initializeApp(state.activeConfig, appName);
     const db = fsMod.getFirestore(app);
     state.db = db;
@@ -377,284 +873,79 @@ async function connectBackend() {
             createdAtMs: ts,
           };
         });
-        renderFeed();
+        renderAll();
       },
       (err) => {
-        showBanner(
-          'error',
-          `Không đọc được Firestore (${err.message}). Hãy kiểm tra Firestore Rules đã cho phép đọc/ghi chưa.`
-        );
+        showToast(`Lỗi đồng bộ Firestore: ${err.message}`);
       }
     );
   } catch (err) {
-    showBanner('error', `Lỗi kết nối Firebase: ${err.message}`);
+    showToast(`Lỗi kết nối Firebase: ${err.message}`);
   }
 }
 
-function formatRelativeTime(ms) {
-  if (!ms) return 'Vừa xong';
-  const diffMin = Math.floor((Date.now() - ms) / 60000);
-  if (diffMin < 1) return 'Vừa xong';
-  if (diffMin < 60) return `${diffMin} phút trước`;
-  const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour} giờ trước`;
-  const diffDay = Math.floor(diffHour / 24);
-  return `${diffDay} ngày trước`;
-}
-
-function buildGoogleMapsUrl(spot) {
-  const q = encodeURIComponent(`${spot.name} ${spot.address} ${spot.district}`.trim());
-  return `https://www.google.com/maps/search/?api=1&query=${q}`;
-}
-
-function renderFeedFilters() {
-  el.feedFilters.replaceChildren();
-  const counts = new Map();
-  for (const s of state.spots) {
-    counts.set(s.district, (counts.get(s.district) || 0) + 1);
-  }
-
-  const options = [{ value: '', label: `Tất cả (${state.spots.length})` }];
-  for (const d of DISTRICTS) {
-    const count = counts.get(d.value) || 0;
-    if (count > 0) {
-      options.push({ value: d.value, label: `${d.label} (${count})` });
-    }
-  }
-
-  for (const opt of options) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `chip ${state.feedDistrictFilter === opt.value ? 'selected' : ''}`;
-    btn.textContent = opt.label;
-    btn.addEventListener('click', () => {
-      state.feedDistrictFilter = opt.value;
-      renderFeed();
-    });
-    el.feedFilters.appendChild(btn);
-  }
-}
-
-function buildStreamCard(spot) {
-  const card = document.createElement('article');
-  card.className = 'feed-card';
-
-  const photoWrap = document.createElement('div');
-  photoWrap.className = 'feed-photo-wrap';
-
-  if (spot.photoData && spot.photoData.startsWith('data:image/')) {
-    const img = document.createElement('img');
-    img.className = 'feed-photo';
-    img.src = spot.photoData;
-    img.alt = spot.name;
-    img.loading = 'lazy';
-    photoWrap.appendChild(img);
-  }
-
-  const dPill = document.createElement('span');
-  dPill.className = 'feed-district-pill';
-  dPill.textContent = spot.district;
-  photoWrap.appendChild(dPill);
-
-  const tPill = document.createElement('span');
-  tPill.className = 'feed-time-pill';
-  tPill.textContent = formatRelativeTime(spot.createdAtMs);
-  photoWrap.appendChild(tPill);
-
-  const body = document.createElement('div');
-  body.className = 'feed-body';
-
-  const title = document.createElement('h3');
-  title.className = 'feed-title';
-  title.textContent = spot.name;
-  body.appendChild(title);
-
-  const addr = document.createElement('p');
-  addr.className = 'feed-address';
-  addr.textContent = `📍 ${spot.address}`;
-  body.appendChild(addr);
-
-  const actions = document.createElement('div');
-  actions.className = 'feed-actions';
-
-  const mapLink = document.createElement('a');
-  mapLink.className = 'map-btn';
-  mapLink.href = buildGoogleMapsUrl(spot);
-  mapLink.target = '_blank';
-  mapLink.rel = 'noopener noreferrer';
-  mapLink.textContent = '🗺️ Mở Google Maps';
-  actions.appendChild(mapLink);
-
-  const author = document.createElement('span');
-  author.className = 'author-tag';
-  author.textContent = `📸 ${spot.author || 'Ẩn danh'}`;
-  actions.appendChild(author);
-
-  body.appendChild(actions);
-  card.appendChild(photoWrap);
-  card.appendChild(body);
-  return card;
-}
-
-function openSpotDetail(spot) {
-  el.detailBody.replaceChildren();
-  const card = buildStreamCard(spot);
-  el.detailBody.appendChild(card);
-  el.detailModal.classList.remove('hidden');
-}
-
-function renderDistrictGroupedBoard() {
-  const byDistrict = new Map();
-  for (const spot of state.spots) {
-    if (!byDistrict.has(spot.district)) byDistrict.set(spot.district, []);
-    byDistrict.get(spot.district).push(spot);
-  }
-
-  const wrapper = document.createElement('div');
-  wrapper.className = 'district-sections';
-
-  for (const d of DISTRICTS) {
-    const list = byDistrict.get(d.value);
-    if (!list?.length) continue;
-
-    const section = document.createElement('section');
-    section.className = 'district-group';
-
-    const head = document.createElement('div');
-    head.className = 'district-group-head';
-
-    const title = document.createElement('div');
-    title.className = 'district-group-title';
-    title.textContent = `📍 ${d.value}`;
-
-    const count = document.createElement('div');
-    count.className = 'district-group-count';
-    count.textContent = `${list.length} quán`;
-
-    head.appendChild(title);
-    head.appendChild(count);
-    section.appendChild(head);
-
-    const grid = document.createElement('div');
-    grid.className = 'mini-grid';
-
-    for (const spot of list) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'mini-card';
-      btn.addEventListener('click', () => openSpotDetail(spot));
-
-      if (spot.photoData && spot.photoData.startsWith('data:image/')) {
-        const img = document.createElement('img');
-        img.className = 'mini-photo';
-        img.src = spot.photoData;
-        img.alt = spot.name;
-        img.loading = 'lazy';
-        btn.appendChild(img);
-      }
-
-      const meta = document.createElement('div');
-      meta.className = 'mini-meta';
-
-      const name = document.createElement('div');
-      name.className = 'mini-name';
-      name.textContent = spot.name;
-
-      const addr = document.createElement('div');
-      addr.className = 'mini-addr';
-      addr.textContent = spot.address;
-
-      meta.appendChild(name);
-      meta.appendChild(addr);
-      btn.appendChild(meta);
-      grid.appendChild(btn);
-    }
-
-    section.appendChild(grid);
-    wrapper.appendChild(section);
-  }
-
-  return wrapper;
-}
-
-function renderFeed() {
-  renderFeedFilters();
-  el.feedContainer.replaceChildren();
-
-  if (!state.spots.length) {
-    const empty = document.createElement('div');
-    empty.className = 'empty-state';
-    empty.textContent = 'Chưa có quán nào. Chụp ảnh quán đầu tiên ngay nhé!';
-    el.feedContainer.appendChild(empty);
-    return;
-  }
-
-  if (state.feedMode === 'district') {
-    el.feedContainer.appendChild(renderDistrictGroupedBoard());
-    return;
-  }
-
-  const filtered = state.feedDistrictFilter
-    ? state.spots.filter((s) => s.district === state.feedDistrictFilter)
-    : state.spots;
-
-  if (!filtered.length) {
-    const empty = document.createElement('div');
-    empty.className = 'empty-state';
-    empty.textContent = `Chưa có quán nào ở ${state.feedDistrictFilter}.`;
-    el.feedContainer.appendChild(empty);
-    return;
-  }
-
-  for (const spot of filtered) {
-    el.feedContainer.appendChild(buildStreamCard(spot));
-  }
-}
-
-function resetCaptureForm() {
-  state.photoData = '';
-  el.cameraInput.value = '';
-  el.galleryInput.value = '';
-  el.previewImg.src = '';
-  el.previewImg.classList.add('hidden');
-  el.emptyPrompt.classList.remove('hidden');
-  el.retakeBtn.classList.add('hidden');
-  el.locketFrame.classList.remove('has-photo');
-  el.photoMeta.textContent = 'Chưa có ảnh';
-  el.nameInput.value = '';
-  el.addressInput.value = '';
-}
-
-async function copyShareLink() {
+async function copyAppLink() {
   const url = getShareUrl();
+  if (navigator.share) {
+    try {
+      await navigator.share({
+        title: 'Food Locket — Chia sẻ quán ngon',
+        text: 'Vào chụp ảnh & share quán ngon cùng nhóm nhé!',
+        url,
+      });
+      return;
+    } catch {
+      // fall back to copy
+    }
+  }
   try {
     await navigator.clipboard.writeText(url);
-    showBanner(
-      'success',
-      state.activeConfig
-        ? '✅ Đã copy link Food Locket! Gửi link này vào nhóm chat cho bạn bè dùng ngay.'
-        : '✅ Đã copy link xem thử (nhớ kết nối Firebase để lưu chung cho cả nhóm).'
-    );
+    showToast('Đã copy link gửi bạn bè');
   } catch {
     window.prompt('Copy link gửi bạn bè:', url);
   }
 }
 
-function openSetupModal() {
-  el.setupMsg.classList.add('hidden');
-  if (state.activeConfig) {
-    el.configTextarea.value = JSON.stringify(state.activeConfig, null, 2);
-  }
-  el.setupModal.classList.remove('hidden');
-}
+function wireEvents() {
+  el.menuDistrictBtn.addEventListener('click', () =>
+    switchTab(state.activeTab === 'explore' ? 'feed' : 'explore')
+  );
+  el.brandResetBtn.addEventListener('click', () => {
+    state.districtFilter = '';
+    state.onlyLiked = false;
+    switchTab('feed');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  el.shareTopBtn.addEventListener('click', copyAppLink);
 
-function setupEventListeners() {
-  el.tabCaptureBtn.addEventListener('click', () => switchTab('capture'));
-  el.tabFeedBtn.addEventListener('click', () => switchTab('feed'));
-  el.modeStreamBtn.addEventListener('click', () => switchFeedMode('stream'));
-  el.modeDistrictBtn.addEventListener('click', () => switchFeedMode('district'));
+  el.clearFilterBtn.addEventListener('click', () => {
+    state.districtFilter = '';
+    state.onlyLiked = false;
+    renderAll();
+  });
 
-  el.locketFrame.addEventListener('click', (e) => {
+  el.dockFeedBtn.addEventListener('click', () => switchTab('feed'));
+  el.dockExploreBtn.addEventListener('click', () => switchTab('explore'));
+  el.dockAddBtn.addEventListener('click', openCaptureModal);
+  el.dockProfileBtn.addEventListener('click', () => {
+    el.authorInput.value = getAuthorName();
+    el.savedFilterLabel.textContent = state.onlyLiked
+      ? 'Đang xem quán đã thả tim (bấm để tắt)'
+      : `Xem các quán đã thả tim (${state.likedIds.size})`;
+    el.profileModal.classList.remove('hidden');
+  });
+
+  el.searchInput.addEventListener('input', (e) => {
+    state.searchQuery = e.target.value;
+    renderDistrictBoard();
+  });
+
+  // Capture Sheet
+  el.closeCaptureBtn.addEventListener('click', () => el.captureModal.classList.add('hidden'));
+  el.captureModal.addEventListener('click', (e) => {
+    if (e.target === el.captureModal) el.captureModal.classList.add('hidden');
+  });
+  el.captureBox.addEventListener('click', (e) => {
     if (e.target === el.retakeBtn) return;
     if (!state.photoData) el.cameraInput.click();
   });
@@ -664,109 +955,128 @@ function setupEventListeners() {
   el.galleryInput.addEventListener('change', (e) => handleFileSelected(e.target.files?.[0]));
   el.locateBtn.addEventListener('click', fillCurrentLocation);
 
-  el.modePillBtn.addEventListener('click', openSetupModal);
-  el.openSetupFromBanner.addEventListener('click', openSetupModal);
-  el.closeSetupBtn.addEventListener('click', () => el.setupModal.classList.add('hidden'));
-  el.closeDetailBtn.addEventListener('click', () => el.detailModal.classList.add('hidden'));
-  el.shareLinkBtn.addEventListener('click', copyShareLink);
+  // Profile & Settings
+  el.closeProfileBtn.addEventListener('click', () => el.profileModal.classList.add('hidden'));
+  el.profileModal.addEventListener('click', (e) => {
+    if (e.target === el.profileModal) el.profileModal.classList.add('hidden');
+  });
+  el.authorInput.addEventListener('input', (e) => {
+    localStorage.setItem(STORAGE_AUTHOR_KEY, e.target.value.trim().slice(0, 40));
+    updateAvatarBadge();
+  });
+  el.copyLinkMenuBtn.addEventListener('click', () => {
+    el.profileModal.classList.add('hidden');
+    copyAppLink();
+  });
+  el.toggleSavedFilterBtn.addEventListener('click', () => {
+    state.onlyLiked = !state.onlyLiked;
+    state.districtFilter = '';
+    el.profileModal.classList.add('hidden');
+    switchTab('feed');
+  });
+  el.openFirebaseBtn.addEventListener('click', () => {
+    el.profileModal.classList.add('hidden');
+    el.configError.classList.add('hidden');
+    if (state.activeConfig) {
+      el.configTextarea.value = JSON.stringify(state.activeConfig, null, 2);
+    }
+    el.firebaseModal.classList.remove('hidden');
+  });
 
+  // Firebase Modal
+  el.closeFirebaseBtn.addEventListener('click', () => el.firebaseModal.classList.add('hidden'));
+  el.firebaseModal.addEventListener('click', (e) => {
+    if (e.target === el.firebaseModal) el.firebaseModal.classList.add('hidden');
+  });
   el.saveConfigBtn.addEventListener('click', async () => {
     const parsed = parseFirebaseConfigInput(el.configTextarea.value);
     if (!parsed) {
-      el.setupMsg.className = 'banner error';
-      el.setupMsg.textContent =
-        'Chưa tìm thấy apiKey / projectId / appId hợp lệ. Bạn copy nguyên đoạn firebaseConfig từ Firebase Console dán vào nhé.';
-      el.setupMsg.classList.remove('hidden');
+      el.configError.textContent = 'Chưa tìm thấy apiKey / projectId / appId hợp lệ.';
+      el.configError.classList.remove('hidden');
       return;
     }
-
     localStorage.setItem(STORAGE_CONFIG_KEY, JSON.stringify(parsed));
     window.location.hash = `cfg=${encodeConfigHash(parsed)}`;
-    el.setupModal.classList.add('hidden');
+    el.firebaseModal.classList.add('hidden');
     await connectBackend();
-    showBanner(
-      'success',
-      '✅ Đã kết nối Firebase Firestore! Bấm nút "🔗 Share link" ở góc trên để gửi link cho bạn bè.'
-    );
+    showToast('Đã kết nối Firebase Firestore');
   });
-
-  el.clearConfigBtn.addEventListener('click', async () => {
+  el.resetConfigBtn.addEventListener('click', async () => {
     localStorage.removeItem(STORAGE_CONFIG_KEY);
     if (window.location.hash) {
       history.replaceState(null, '', window.location.pathname + window.location.search);
     }
-    el.configTextarea.value = '';
-    el.setupModal.classList.add('hidden');
+    el.firebaseModal.classList.add('hidden');
     await connectBackend();
+    showToast('Đã về cấu hình mặc định');
   });
 
+  // Detail Sheet
+  el.closeDetailBtn.addEventListener('click', () => el.detailModal.classList.add('hidden'));
+  el.detailModal.addEventListener('click', (e) => {
+    if (e.target === el.detailModal) el.detailModal.classList.add('hidden');
+  });
+
+  // Form Submit
   el.spotForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (state.isSubmitting) return;
-    hideBanner();
-
-    const author = el.authorInput.value.trim();
-    if (author) localStorage.setItem(STORAGE_AUTHOR_KEY, author);
+    el.formError.classList.add('hidden');
 
     const validated = validateSpotInput({
       name: el.nameInput.value,
       address: el.addressInput.value,
       district: state.selectedDistrict,
       photoData: state.photoData,
-      author,
+      author: getAuthorName(),
     });
 
     if (validated.error) {
-      showBanner('error', validated.error);
+      el.formError.textContent = validated.error;
+      el.formError.classList.remove('hidden');
       return;
     }
 
     state.isSubmitting = true;
     el.submitBtn.disabled = true;
-    el.submitBtn.textContent = '⏳ Đang gửi quán...';
+    el.submitBtn.textContent = 'Đang gửi...';
 
     try {
       if (state.db && state.firestoreApi) {
-        await state.firestoreApi.addDoc(
-          state.firestoreApi.collection(state.db, 'spots'),
-          {
-            ...validated.data,
-            createdAt: state.firestoreApi.serverTimestamp(),
-          }
-        );
-        showBanner(
-          'success',
-          `✅ Đã chia sẻ "${validated.data.name}" (${validated.data.district}) lên Locket chung!`
-        );
+        await state.firestoreApi.addDoc(state.firestoreApi.collection(state.db, 'spots'), {
+          ...validated.data,
+          createdAt: state.firestoreApi.serverTimestamp(),
+        });
       } else {
-        const newDemo = {
+        const item = {
           id: `demo-${Date.now()}`,
           ...validated.data,
           createdAtMs: Date.now(),
         };
-        state.spots = [newDemo, ...state.spots];
+        state.spots = [item, ...state.spots];
         saveDemoSpots(state.spots);
-        showBanner(
-          'success',
-          `✅ Đã lưu thử "${validated.data.name}" trên máy! (Kết nối Firebase để đồng bộ bạn bè).`
-        );
+        renderAll();
       }
+
       resetCaptureForm();
+      el.captureModal.classList.add('hidden');
+      state.districtFilter = '';
+      state.onlyLiked = false;
+      switchTab('feed');
+      showToast(`Đã gửi ${validated.data.name} (${validated.data.district})`);
     } catch (err) {
-      showBanner(
-        'error',
-        `Gửi thất bại (${err.message}). Hãy kiểm tra Firestore Rules đã bật cho phép tạo mới chưa.`
-      );
+      el.formError.textContent = `Gửi thất bại: ${err.message}`;
+      el.formError.classList.remove('hidden');
     } finally {
       state.isSubmitting = false;
       el.submitBtn.disabled = false;
-      el.submitBtn.textContent = '🚀 Gửi quán lên Locket';
+      el.submitBtn.textContent = 'Gửi quán';
     }
   });
 }
 
 // Init
-el.authorInput.value = localStorage.getItem(STORAGE_AUTHOR_KEY) || '';
-renderDistrictButtons();
-setupEventListeners();
+updateAvatarBadge();
+renderDistrictChips();
+wireEvents();
 connectBackend();
