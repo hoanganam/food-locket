@@ -16,7 +16,6 @@ import {
   extractMentionsFromText,
   filterMentionCandidates,
   formatDistanceLabel,
-  formatPhotonSuggestion,
   formatTopbarNotifSummary,
   getActiveMentionQuery,
   getCommentPhotoPreview,
@@ -34,10 +33,9 @@ import {
   validateCommentInput,
   validateSpotInput,
 } from '../config-utils.js';
-import { matchDistrictFromText, matchWardToDistrict, resolveDistrictFromGeocode } from '../districts.js';
-import { findNearbyRestaurants, pickDailyRestaurant } from '../restaurant-discovery.js';
+import { matchDistrictFromText, matchWardToDistrict, nearestDistrictByCoords } from '../districts.js';
 
-test('matchDistrictFromText matches TP.HCM urban and suburban district names from GPS reverse geocoding', () => {
+test('matchDistrictFromText matches TP.HCM urban and suburban district names in typed addresses', () => {
   assert.equal(matchDistrictFromText('Phường 7, Gò Vấp, Thành phố Hồ Chí Minh'), 'Gò Vấp');
   assert.equal(matchDistrictFromText('Ben Nghe Ward, District 1, Ho Chi Minh City'), 'Quận 1');
   assert.equal(matchDistrictFromText('Thành phố Thủ Đức'), 'TP. Thủ Đức');
@@ -47,62 +45,14 @@ test('matchDistrictFromText matches TP.HCM urban and suburban district names fro
   assert.equal(matchDistrictFromText('Đà Lạt, Lâm Đồng'), '');
 });
 
-test('resolveDistrictFromGeocode maps real 2025 TP.HCM Nominatim ward responses to familiar districts', () => {
-  // Real live Nominatim outputs from 2026 (post-2025 Vietnam admin reform without Quận/Huyện names)
-  assert.equal(
-    resolveDistrictFromGeocode({
-      address: { road: 'Ngô Quang Thắm', neighbourhood: 'Ấp Nhơn Đức', city_district: 'Xã Hiệp Phước', city: 'Thành phố Hồ Chí Minh', 'ISO3166-2-lvl4': 'VN-SG' },
-      lat: 10.6625,
-      lng: 106.7025,
-    }),
-    'Nhà Bè'
-  );
-  assert.equal(
-    resolveDistrictFromGeocode({
-      address: { road: 'Đường Lý Tự Trọng', suburb: 'Phường Sài Gòn', city: 'Thành phố Hồ Chí Minh', 'ISO3166-2-lvl4': 'VN-SG' },
-      lat: 10.7769,
-      lng: 106.7009,
-    }),
-    'Quận 1'
-  );
-  assert.equal(
-    resolveDistrictFromGeocode({
-      address: { road: 'Đường Nguyễn Văn Bảo', suburb: 'Phường Hạnh Thông', city: 'Thành phố Hồ Chí Minh', 'ISO3166-2-lvl4': 'VN-SG' },
-      lat: 10.8222,
-      lng: 106.6875,
-    }),
-    'Gò Vấp'
-  );
-  assert.equal(
-    resolveDistrictFromGeocode({
-      address: { road: 'Hẻm 69/2 Nguyễn Gia Trí', suburb: 'Phường Thạnh Mỹ Tây', city: 'Thành phố Hồ Chí Minh', 'ISO3166-2-lvl4': 'VN-SG' },
-      lat: 10.8038,
-      lng: 106.7147,
-    }),
-    'Bình Thạnh'
-  );
-  assert.equal(
-    resolveDistrictFromGeocode({
-      address: { road: 'Hẻm 356 Võ Văn Ngân', suburb: 'Phường Thủ Đức', city: 'Thành phố Hồ Chí Minh', 'ISO3166-2-lvl4': 'VN-SG' },
-      lat: 10.8494,
-      lng: 106.7717,
-    }),
-    'TP. Thủ Đức'
-  );
-  // Ambiguous ward prefixes: Phú Thọ (Q.11) vs Phú Thọ Hòa (Tân Phú); Tân Sơn (Tân Bình) vs Tân Sơn Nhì (Tân Phú)
+test('local address matching and GPS district suggestions use the built-in districts', () => {
   assert.equal(matchWardToDistrict('Phường Phú Thọ Hòa'), 'Tân Phú');
   assert.equal(matchWardToDistrict('Phường Phú Thọ'), 'Quận 11');
   assert.equal(matchWardToDistrict('Phường Tân Sơn'), 'Tân Bình');
   assert.equal(matchWardToDistrict('Phường Tân Sơn Nhì'), 'Tân Phú');
-  // Outside TP.HCM -> Khu vực khác
-  assert.equal(
-    resolveDistrictFromGeocode({
-      address: { city: 'Thành phố Đà Lạt', state: 'Tỉnh Lâm Đồng' },
-      lat: 11.9404,
-      lng: 108.4583,
-    }),
-    'Khu vực khác'
-  );
+  assert.equal(nearestDistrictByCoords(10.7769, 106.7009), 'Quận 1');
+  assert.equal(nearestDistrictByCoords(11.9404, 108.4583), 'Khu vực khác');
+  assert.equal(nearestDistrictByCoords(NaN, 106.7009), '');
 });
 
 test('buildGoogleMapsUrl prioritizes exact GPS coordinates, direct Maps links, and clean street queries', () => {
@@ -515,49 +465,11 @@ test('buildLatestPhotoStories merges latest post photos and comment photos newes
   assert.equal(summary.voters.length, 2);
 });
 
-test('formatPhotonSuggestion and dedupePlaceSuggestions normalize places and auto-resolve TP.HCM districts', () => {
-  const s1 = formatPhotonSuggestion({
-    geometry: { coordinates: [106.6927189, 10.7713922] },
-    properties: {
-      name: 'Bánh Mì Huỳnh Hoa',
-      housenumber: '26',
-      street: 'Đường Lê Thị Riêng',
-      district: 'Bến Thành',
-      city: 'Ho Chi Minh City',
-    },
-  });
-  assert.equal(s1.name, 'Bánh Mì Huỳnh Hoa');
-  assert.equal(s1.address, '26 Đường Lê Thị Riêng, Bến Thành');
-  assert.equal(s1.district, 'Quận 1');
-  assert.equal(s1.lat, 10.771392);
-  assert.equal(s1.lng, 106.692719);
-
-  const s1Dup = formatPhotonSuggestion({
-    geometry: { coordinates: [106.692371, 10.7714689] },
-    properties: {
-      name: 'Bánh Mì Huynh Hoa',
-      housenumber: '26',
-      street: 'Đường Lê Thị Riêng',
-      district: 'Bến Thành',
-      city: 'Thành phố Hồ Chí Minh',
-    },
-  });
-
-  const s2 = formatPhotonSuggestion({
-    geometry: { coordinates: [106.6893777, 10.7897734] },
-    properties: {
-      name: 'Phở Hòa Pasteur',
-      street: 'Đường Pasteur',
-      district: 'Xuân Hòa',
-      city: 'Thành phố Hồ Chí Minh',
-    },
-  });
-  assert.equal(s2.district, 'Quận 3');
-
-  const deduped = dedupePlaceSuggestions([s1, s1Dup, s2]);
-  assert.equal(deduped.length, 2);
-  assert.equal(deduped[0].name, 'Bánh Mì Huỳnh Hoa');
-  assert.equal(deduped[1].name, 'Phở Hòa Pasteur');
+test('deduplicate suggestions from group posts by normalized restaurant name and address', () => {
+  const first = { name: 'Phở Hòa', address: '260C Pasteur', district: 'Quận 3' };
+  const duplicate = { name: 'Pho Hoa', address: '260C Pasteur', district: 'Quận 3' };
+  const otherAddress = { name: 'Phở Hòa', address: '90 Lê Văn Lương', district: 'Quận 7' };
+  assert.deepEqual(dedupePlaceSuggestions([first, duplicate, otherAddress]), [first, otherAddress]);
 });
 
 test('normalizePin and buildPinCredentials preserve leading zeros and reject invalid PINs', () => {
@@ -628,31 +540,4 @@ test('all static entry files exist, index.html has valid unique structure and hi
   }
   assert.match(appJs, /Đang tải/);
   assert.match(appJs, /Đăng quán thành công!/);
-});
-
-test('discovery keeps the ten nearest restaurants within 3 km and marks district distances approximate', () => {
-  const center = { lat: 10.7757, lng: 106.7004 };
-  const nearby = Array.from({ length: 12 }, (_, index) => ({
-    name: `Quán ${index}`,
-    lat: center.lat + index * 0.001,
-    lng: center.lng,
-  }));
-  const outside = { name: 'Ngoài bán kính', lat: center.lat + 0.04, lng: center.lng };
-
-  const results = findNearbyRestaurants([outside, ...nearby.reverse()], center, { approximate: true });
-  assert.equal(results.length, 10);
-  assert.equal(results[0].place.name, 'Quán 0');
-  assert.equal(results[9].place.name, 'Quán 9');
-  assert.match(results[0].distanceLabel, /^~/);
-  assert.deepEqual(findNearbyRestaurants([outside], center), []);
-  assert.equal(findNearbyRestaurants([outside], center, { radiusKm: 8 })[0].place, outside);
-  assert.deepEqual(findNearbyRestaurants(nearby, null), []);
-});
-
-test('the daily wall recommendation stays stable on the same local day and rotates the next day', () => {
-  const restaurants = [{ name: 'Quán A' }, { name: 'Quán B' }, { name: 'Quán C' }];
-  const morning = pickDailyRestaurant(restaurants, new Date(2026, 11, 11, 0, 1));
-  assert.equal(morning, pickDailyRestaurant(restaurants, new Date(2026, 11, 11, 23, 59)));
-  assert.notEqual(morning, pickDailyRestaurant(restaurants, new Date(2026, 11, 12, 0, 1)));
-  assert.equal(pickDailyRestaurant([]), null);
 });

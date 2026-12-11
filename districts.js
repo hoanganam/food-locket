@@ -177,7 +177,8 @@ export function matchDistrictFromText(text) {
   return '';
 }
 
-function nearestDistrictByCoords(lat, lng) {
+/** Suggest a nearby district from coordinates without requesting an address. */
+export function nearestDistrictByCoords(lat, lng) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return '';
   // TP.HCM bounding box check
   if (lat < 10.35 || lat > 11.16 || lng < 106.35 || lng > 107.02) {
@@ -195,41 +196,4 @@ function nearestDistrictByCoords(lat, lng) {
     }
   }
   return best;
-}
-
-/** Resolve TP.HCM district accurately from OpenStreetMap Nominatim reverse-geocode response + GPS coords. */
-export function resolveDistrictFromGeocode({ address = {}, displayName = '', lat, lng } = {}) {
-  const cityText = `${address.city || ''} ${address.state || ''} ${displayName || ''}`;
-  const isOutsideHcm =
-    cityText.trim() &&
-    !/hồ chí minh|ho chi minh|tp\.?\s*hcm|sài gòn|saigon/i.test(cityText) &&
-    address['ISO3166-2-lvl4'] !== 'VN-SG';
-
-  if (isOutsideHcm) {
-    return 'Khu vực khác';
-  }
-
-  // 1. Exact 2025 ward/commune fields from Nominatim (handles post-2025 Vietnam admin reform)
-  const adminCandidates = [
-    address.suburb,
-    address.city_district,
-    address.quarter,
-    address.village,
-    address.town,
-    address.county,
-    address.neighbourhood,
-  ];
-  for (const field of adminCandidates) {
-    const byWard = matchWardToDistrict(field);
-    if (byWard) return byWard;
-  }
-
-  // 2. Direct district keyword match in structured address or display_name
-  for (const field of [...adminCandidates, displayName]) {
-    const byName = matchDistrictFromText(field);
-    if (byName) return byName;
-  }
-
-  // 3. Coordinate centroid fallback inside TP.HCM
-  return nearestDistrictByCoords(lat, lng);
 }
