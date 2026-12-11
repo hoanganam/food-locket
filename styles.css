@@ -77,6 +77,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
 }
 
 body.toast-open #brandResetBtn,
@@ -1250,52 +1251,45 @@ body.toast-open #topbarNotifPill {
 }
 
 /* Toast Notification */
-@keyframes toastIn {
+@keyframes topbarRollUp {
   0% {
     opacity: 0;
-    transform: scale(0.78);
-  }
-  70% {
-    opacity: 1;
-    transform: scale(1.04);
+    transform: translateY(18px);
   }
   100% {
     opacity: 1;
-    transform: scale(1);
+    transform: translateY(0);
   }
 }
 
 @keyframes toastFloatIn {
   0% {
     opacity: 0;
-    transform: translate(-50%, -4px) scale(0.82);
-  }
-  70% {
-    opacity: 1;
-    transform: translate(-50%, 0) scale(1.03);
+    transform: translate(-50%, 14px);
   }
   100% {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1);
+    transform: translate(-50%, 0);
   }
 }
 
 .toast {
-  height: 38px;
+  height: 36px;
   max-width: 100%;
-  background: var(--ink);
-  color: #ffffff;
+  background: #ffffff;
+  color: var(--ink);
+  border: 1px solid rgba(17, 17, 19, 0.09);
   padding: 0 13px;
   border-radius: 999px;
   font-size: 12.5px;
   font-weight: 700;
   letter-spacing: -0.01em;
-  box-shadow: 0 8px 22px rgba(17, 17, 19, 0.22);
+  box-shadow: 0 3px 12px rgba(17, 17, 19, 0.06);
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   overflow: hidden;
-  animation: toastIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: topbarRollUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .toast.toast-floating {
@@ -1305,13 +1299,14 @@ body.toast-open #topbarNotifPill {
   transform: translateX(-50%);
   max-width: min(calc(100vw - 36px), 340px);
   z-index: 80;
-  animation: toastFloatIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  box-shadow: 0 10px 28px rgba(17, 17, 19, 0.14);
+  animation: toastFloatIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .toast.success {
-  padding-left: 9px;
-  background: #111113;
-  border: 1px solid rgba(52, 211, 153, 0.45);
+  padding-left: 11px;
+  background: #ffffff;
+  border-color: rgba(17, 17, 19, 0.11);
 }
 
 .toast-text {
@@ -1321,15 +1316,24 @@ body.toast-open #topbarNotifPill {
 }
 
 .toast-check {
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  background: #22c55e;
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 900;
-  display: grid;
+  width: 15px;
+  height: 15px;
+  color: var(--ink);
+  display: inline-grid;
   place-items: center;
+  flex-shrink: 0;
+}
+
+.toast-check svg {
+  width: 15px;
+  height: 15px;
+}
+
+.inline-svg-icon {
+  width: 14px;
+  height: 14px;
+  display: inline-block;
+  vertical-align: -2px;
   flex-shrink: 0;
 }
 
@@ -2479,55 +2483,25 @@ body.toast-open #topbarNotifPill {
 }
 
 /* Notification Bell Badge & Inbox Sheet */
-@keyframes notifIslandPop {
-  0% {
-    opacity: 0;
-    transform: scale(0.76) translateY(-4px);
-  }
-  65% {
-    opacity: 1;
-    transform: scale(1.04) translateY(0);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
-@keyframes notifHopIn {
-  0% {
-    opacity: 0;
-    transform: translateY(11px) scale(0.92);
-  }
-  70% {
-    opacity: 1;
-    transform: translateY(-2px) scale(1.02);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 .topbar-notif-pill {
   max-width: 100%;
-  height: 38px;
-  border: 0;
+  height: 36px;
+  border: 1px solid rgba(17, 17, 19, 0.09);
   border-radius: 999px;
-  background: var(--ink);
-  color: #ffffff;
-  padding: 0 10px 0 6px;
+  background: #ffffff;
+  color: var(--ink);
+  padding: 0 10px 0 5px;
   display: inline-flex;
   align-items: center;
   overflow: hidden;
   cursor: pointer;
-  box-shadow: 0 8px 22px rgba(17, 17, 19, 0.2);
-  animation: notifIslandPop 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  box-shadow: 0 3px 12px rgba(17, 17, 19, 0.06);
+  animation: topbarRollUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
   transition: transform 0.14s ease;
 }
 
 .topbar-notif-pill:active {
-  transform: scale(0.95);
+  transform: scale(0.96);
 }
 
 .topbar-notif-slide {
@@ -2539,28 +2513,28 @@ body.toast-open #topbarNotifPill {
 }
 
 .topbar-notif-slide.hop {
-  animation: notifHopIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: topbarRollUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .topbar-notif-avatar {
-  width: 25px;
-  height: 25px;
+  width: 24px;
+  height: 24px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-  font-size: 11px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 10.5px;
   font-weight: 800;
   display: grid;
   place-items: center;
   overflow: hidden;
   flex-shrink: 0;
-  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(17, 17, 19, 0.08);
 }
 
 .topbar-notif-text {
   font-size: 12px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2568,27 +2542,17 @@ body.toast-open #topbarNotifPill {
 }
 
 .topbar-notif-icon {
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  font-size: 9.5px;
-  font-weight: 800;
-  color: #ffffff;
+  width: 16px;
+  height: 16px;
+  color: var(--ink);
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
 
-.topbar-notif-icon.like {
-  background: #ff3b5c;
-}
-
-.topbar-notif-icon.mention {
-  background: #3b82f6;
-}
-
-.topbar-notif-icon.comment {
-  background: rgba(255, 255, 255, 0.2);
+.topbar-notif-icon svg {
+  width: 13px;
+  height: 13px;
 }
 
 .notif-badge {

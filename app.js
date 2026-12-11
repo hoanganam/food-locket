@@ -25,12 +25,27 @@ import {
   tokenizeCommentMentions,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=24';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=24';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=24';
+} from './config-utils.js?v=25';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=25';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=25';
 
-const DEFAULT_APP_ICON_URL = './icon-180.png?v=24';
+const DEFAULT_APP_ICON_URL = './icon-180.png?v=25';
 const TOPBAR_NOTIF_ROTATE_MS = 700;
+
+const ICON_SVG = {
+  check:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  heart:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
+  comment:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
+  at:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>',
+  send:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
+  shuffle:
+    '<svg class="inline-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>',
+};
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';
@@ -334,7 +349,7 @@ function showToast(message, variant = 'default', durationMs = 2800) {
   if (variant === 'success') {
     const check = document.createElement('span');
     check.className = 'toast-check';
-    check.textContent = '✓';
+    check.innerHTML = ICON_SVG.check;
     el.toast.appendChild(check);
   }
   const text = document.createElement('span');
@@ -414,8 +429,7 @@ function setSpotRating(spot, score) {
   }
   saveRatings();
   if (next > 0) {
-    const stars = '⭐'.repeat(next);
-    showToast(`${stars} ${getRatingReaction(next)}`, 'success', 2600);
+    showToast(`${next}★ · ${getRatingReaction(next)}`, 'success', 2600);
   } else {
     showToast('Đã bỏ chấm sao');
   }
@@ -928,7 +942,7 @@ function renderEatTodayModal() {
     nextBtn.type = 'button';
     nextBtn.className = 'submit-pill';
     nextBtn.style.marginTop = '0';
-    nextBtn.textContent = `🎲 Gợi ý quán khác (${state.eatTodayIdx + 1}/${state.eatTodayItems.length})`;
+    nextBtn.innerHTML = `${ICON_SVG.shuffle} <span>Gợi ý quán khác (${state.eatTodayIdx + 1}/${state.eatTodayItems.length})</span>`;
     nextBtn.addEventListener('click', () => {
       state.eatTodayIdx = (state.eatTodayIdx + 1) % state.eatTodayItems.length;
       renderEatTodayModal();
@@ -1251,7 +1265,12 @@ function renderTopbarNotifSlide(notif, { animateHop = false } = {}) {
   renderAvatarBox(el.topbarNotifAvatar, senderAvatar, senderName);
   el.topbarNotifText.textContent = summary.text;
   el.topbarNotifIcon.className = `topbar-notif-icon ${summary.kind}`;
-  el.topbarNotifIcon.textContent = summary.icon;
+  el.topbarNotifIcon.innerHTML =
+    summary.kind === 'like'
+      ? ICON_SVG.heart
+      : summary.kind === 'mention'
+        ? ICON_SVG.at
+        : ICON_SVG.comment;
 
   if (animateHop) {
     el.topbarNotifSlide.classList.remove('hop');
@@ -2169,8 +2188,7 @@ function buildPostCard(spot) {
   shareBtn.type = 'button';
   shareBtn.className = 'action-btn';
   shareBtn.setAttribute('aria-label', 'Chia sẻ');
-  shareBtn.innerHTML =
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>';
+  shareBtn.innerHTML = ICON_SVG.send;
   shareBtn.addEventListener('click', () => shareSpot(spot));
 
   actions.appendChild(leftActions);
@@ -2957,7 +2975,7 @@ async function fillCurrentLocation() {
     showToast('Chưa lấy được vị trí, bạn nhập tay địa chỉ nhé');
   } finally {
     el.locateBtn.disabled = false;
-    el.locateBtn.textContent = '📍 Vị trí';
+    el.locateBtn.textContent = 'Vị trí';
   }
 }
 
