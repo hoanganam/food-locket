@@ -441,11 +441,11 @@ test('rankSpotsForEatToday ranks nearest spots first using GPS pin or district c
   );
   assert.equal(ranked[0].approx, false);
   assert.equal(ranked[1].approx, true);
-  assert.match(ranked[0].distanceLabel, /^Cách bạn \d+ m$/);
-  assert.match(ranked[1].distanceLabel, /^Cách bạn ~\d+(\.\d)? km$/);
+  assert.match(ranked[0].distanceLabel, /^\d+ m$/);
+  assert.match(ranked[1].distanceLabel, /^~\d+(\.\d)? km$/);
   assert.ok(calcDistanceKm(10.676, 106.725, 10.678, 106.724) < 0.5);
-  assert.equal(formatDistanceLabel(0.32), 'Cách bạn 300 m');
-  assert.equal(formatDistanceLabel(2.46, { approx: true }), 'Cách bạn ~2.5 km');
+  assert.equal(formatDistanceLabel(0.32), '300 m');
+  assert.equal(formatDistanceLabel(2.46, { approx: true }), '~2.5 km');
 });
 
 test('buildLatestPhotoStories merges latest post photos and comment photos newest-first', () => {

@@ -21,11 +21,11 @@ import {
   tokenizeCommentMentions,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=18';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=18';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=18';
+} from './config-utils.js?v=19';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=19';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=19';
 
-const DEFAULT_APP_ICON_URL = './icon-180.png?v=18';
+const DEFAULT_APP_ICON_URL = './icon-180.png?v=19';
 const TOPBAR_NOTIF_ROTATE_MS = 700;
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
@@ -629,14 +629,10 @@ function renderStoryStrip() {
   }
   const eatScrim = document.createElement('span');
   eatScrim.className = 'story-card-scrim';
-  const eatPill = document.createElement('span');
-  eatPill.className = 'story-card-pill eat';
-  eatPill.textContent = '🎲 Gần bạn';
   const eatTitle = document.createElement('span');
   eatTitle.className = 'story-card-title';
   eatTitle.textContent = 'Hôm nay ăn gì?';
   eatBtn.appendChild(eatScrim);
-  eatBtn.appendChild(eatPill);
   eatBtn.appendChild(eatTitle);
   el.storyStrip.appendChild(eatBtn);
 
@@ -651,20 +647,16 @@ function renderStoryStrip() {
     const bg = document.createElement('img');
     bg.className = 'story-card-bg';
     bg.src = latestSlides[0].photoUrl;
-    bg.alt = 'Bản tin hình mới nhất';
+    bg.alt = 'Tin';
     bg.loading = 'lazy';
     latestBtn.appendChild(bg);
   }
   const latestScrim = document.createElement('span');
   latestScrim.className = 'story-card-scrim';
-  const latestPill = document.createElement('span');
-  latestPill.className = 'story-card-pill';
-  latestPill.innerHTML = '<span class="story-live-dot"></span><span>Mới</span>';
   const latestTitle = document.createElement('span');
   latestTitle.className = 'story-card-title';
-  latestTitle.textContent = 'Bản tin mới nhất';
+  latestTitle.textContent = 'Tin';
   latestBtn.appendChild(latestScrim);
-  latestBtn.appendChild(latestPill);
   latestBtn.appendChild(latestTitle);
   el.storyStrip.appendChild(latestBtn);
 
@@ -759,10 +751,7 @@ function renderEatTodayModal() {
     loading.innerHTML = '<span class="spinner" style="width:13px;height:13px;border-width:2px"></span><span>Đang tải tìm quán gần bạn...</span>';
     el.eatTodayStatus.appendChild(loading);
   } else if (state.userCoords) {
-    const pill = document.createElement('span');
-    pill.className = 'eat-status-pill near';
-    pill.textContent = '📍 Ưu tiên quán gần bạn nhất';
-    el.eatTodayStatus.appendChild(pill);
+    // Nearby ranking active: keep header clean (no extra label)
   } else {
     const pill = document.createElement('span');
     pill.className = 'eat-status-pill';
@@ -777,6 +766,7 @@ function renderEatTodayModal() {
       el.eatTodayStatus.appendChild(gpsBtn);
     }
   }
+  el.eatTodayStatus.classList.toggle('hidden', el.eatTodayStatus.childElementCount === 0);
 
   el.eatTodayBody.replaceChildren();
   if (state.isLoadingSpots) {

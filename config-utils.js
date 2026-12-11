@@ -664,10 +664,10 @@ export function formatDistanceLabel(distanceKm, { approx = false } = {}) {
   const prefix = approx ? '~' : '';
   if (distanceKm < 1) {
     const meters = Math.max(50, Math.round((distanceKm * 1000) / 50) * 50);
-    return `Cách bạn ${prefix}${meters} m`;
+    return `${prefix}${meters} m`;
   }
   const km = distanceKm < 10 ? distanceKm.toFixed(1) : String(Math.round(distanceKm));
-  return `Cách bạn ${prefix}${km} km`;
+  return `${prefix}${km} km`;
 }
 
 /** Rank spots for "Hôm nay ăn gì?" prioritizing closest spots to userCoords (GPS pin or district centroid fallback). */
