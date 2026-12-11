@@ -371,11 +371,24 @@ test('normalizePin and buildPinCredentials preserve leading zeros and reject inv
 
 test('all static entry files exist, index.html has valid unique structure and hides technical Firebase UI', () => {
   const root = new URL('..', import.meta.url).pathname;
-  for (const file of ['index.html', 'app.js', 'styles.css', 'firebase-config.js', 'firestore.rules']) {
+  for (const file of [
+    'index.html',
+    'app.js',
+    'styles.css',
+    'firebase-config.js',
+    'firestore.rules',
+    'manifest.json',
+    'icon-180.png',
+    'icon-512.png',
+    'apple-touch-icon.png',
+  ]) {
     assert.ok(fs.existsSync(path.join(root, file)), `Missing ${file}`);
   }
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   assert.match(html, /type="module" src="\.\/app\.js(?:\?v=\d+)?"/);
+  assert.match(html, /name="apple-mobile-web-app-title" content="Food Locket"/);
+  assert.match(html, /rel="apple-touch-icon"/);
+  assert.match(html, /rel="manifest"/);
   assert.match(html, /capture="environment"/);
   assert.doesNotMatch(html, /firebase|firestore|firebaseConfig/i);
   assert.equal((html.match(/<head>/g) || []).length, 1);

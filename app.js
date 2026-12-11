@@ -13,9 +13,11 @@ import {
   sanitizeAvatarData,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=13';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=13';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=13';
+} from './config-utils.js?v=14';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=14';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=14';
+
+const DEFAULT_APP_ICON_URL = './icon-180.png?v=14';
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';
@@ -186,6 +188,68 @@ const el = {
 };
 
 let toastTimer = null;
+let lastAppIconSource = null;
+let appIconSeq = 0;
+
+function setHeadIconLinks(href) {
+  const favicon = document.getElementById('appFavicon');
+  if (favicon) favicon.setAttribute('href', href);
+
+  const oldTouch = document.getElementById('appleTouchIcon');
+  if (oldTouch) oldTouch.remove();
+  const nextTouch = document.createElement('link');
+  nextTouch.id = 'appleTouchIcon';
+  nextTouch.rel = 'apple-touch-icon';
+  nextTouch.sizes = '180x180';
+  nextTouch.href = href;
+  document.head.appendChild(nextTouch);
+}
+
+async function updateAppHomeIcon(avatarData) {
+  const clean = getAccountPin() ? sanitizeAvatarData(avatarData) : '';
+  if (clean === lastAppIconSource) return;
+  lastAppIconSource = clean;
+  const seq = ++appIconSeq;
+
+  if (!clean) {
+    setHeadIconLinks(DEFAULT_APP_ICON_URL);
+    return;
+  }
+
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = clean;
+    });
+    if (seq !== appIconSeq) return;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 180;
+    canvas.height = 180;
+    const ctx = canvas.getContext('2d');
+    // Solid opaque fill prevents iOS black artifacts around masked icons
+    ctx.fillStyle = '#fff5ec';
+    ctx.fillRect(0, 0, 180, 180);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    const side = Math.min(img.naturalWidth || 180, img.naturalHeight || 180);
+    const sx = Math.round(((img.naturalWidth || side) - side) / 2);
+    const sy = Math.round(((img.naturalHeight || side) - side) / 2);
+    ctx.drawImage(img, sx, sy, side, side, 0, 0, 180, 180);
+
+    const pngDataUrl = canvas.toDataURL('image/png');
+    if (seq === appIconSeq) {
+      setHeadIconLinks(pngDataUrl);
+    }
+  } catch {
+    if (seq === appIconSeq) {
+      setHeadIconLinks(DEFAULT_APP_ICON_URL);
+    }
+  }
+}
 
 function showToast(message, variant = 'default', durationMs = 2800) {
   el.toast.replaceChildren();
@@ -346,6 +410,7 @@ function updateAvatarBadge() {
     el.removeAvatarBtn.classList.add('hidden');
   }
   updateProfilePinUi();
+  updateAppHomeIcon(avatar);
 }
 
 function fillAvatarElement(container, item, fallbackLabel) {
@@ -1385,13 +1450,18 @@ async function compressAvatarFile(file) {
     const sx = Math.round((img.naturalWidth - side) / 2);
     const sy = Math.round((img.naturalHeight - side) / 2);
 
-    const canvas = document.createElement('canvas');
-    canvas.width = 128;
-    canvas.height = 128;
-    canvas.getContext('2d').drawImage(img, sx, sy, side, side, 0, 0, 128, 128);
-
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-    return sanitizeAvatarData(dataUrl);
+    for (const { dim, quality } of [
+      { dim: 180, quality: 0.8 },
+      { dim: 128, quality: 0.78 },
+    ]) {
+      const canvas = document.createElement('canvas');
+      canvas.width = dim;
+      canvas.height = dim;
+      canvas.getContext('2d').drawImage(img, sx, sy, side, side, 0, 0, dim, dim);
+      const clean = sanitizeAvatarData(canvas.toDataURL('image/jpeg', quality));
+      if (clean) return clean;
+    }
+    return '';
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
