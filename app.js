@@ -12,9 +12,9 @@ import {
   sanitizeAvatarData,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=10';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=10';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=10';
+} from './config-utils.js?v=11';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=11';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=11';
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';

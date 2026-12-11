@@ -358,15 +358,26 @@ test('all static entry files exist, index.html has valid unique structure and hi
   assert.match(html, /capture="environment"/);
   assert.doesNotMatch(html, /firebase|firestore|firebaseConfig/i);
   assert.equal((html.match(/<head>/g) || []).length, 1);
-  assert.equal((html.match(/id="spotForm"/g) || []).length, 1);
-  assert.equal((html.match(/id="nameInput"/g) || []).length, 1);
-  assert.equal((html.match(/id="noteInput"/g) || []).length, 1);
-  assert.equal((html.match(/id="addressInput"/g) || []).length, 1);
-  assert.equal((html.match(/id="pinModal"/g) || []).length, 1);
-  assert.equal((html.match(/id="commentPhotoInput"/g) || []).length, 1);
-  assert.equal((html.match(/id="photoLightbox"/g) || []).length, 1);
+  assert.equal((html.match(/<\/head>/g) || []).length, 1);
+  assert.equal((html.match(/<body>/g) || []).length, 1);
+  assert.equal((html.match(/<\/body>/g) || []).length, 1);
+  assert.equal((html.match(/<script\b/g) || []).length, 1);
+  assert.equal((html.match(/class="photo-bar"/g) || []).length, 1);
+  assert.equal((html.match(/<div\b/g) || []).length, (html.match(/<\/div>/g) || []).length);
 
+  // Ensure every id="..." in index.html is globally unique
+  const idCounts = new Map();
+  for (const [, id] of html.matchAll(/\bid="([^"]+)"/g)) {
+    idCounts.set(id, (idCounts.get(id) || 0) + 1);
+  }
+  const duplicateIds = [...idCounts.entries()].filter(([, count]) => count > 1);
+  assert.deepEqual(duplicateIds, [], `Duplicate IDs in index.html: ${JSON.stringify(duplicateIds)}`);
+
+  // Ensure every getElementById referenced by app.js exists in index.html
   const appJs = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  for (const [, id] of appJs.matchAll(/document\.getElementById\(['"]([^'"]+)['"]\)/g)) {
+    assert.ok(idCounts.has(id), `app.js references missing HTML id="${id}"`);
+  }
   assert.match(appJs, /Đang tải/);
   assert.match(appJs, /Đăng quán thành công!/);
 });
