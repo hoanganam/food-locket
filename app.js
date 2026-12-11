@@ -48,6 +48,8 @@ const state = {
   spotsUnsubscribe: null,
   commentsUnsubscribe: null,
   currentUid: '',
+  isLoadingSpots: true,
+  isLoadingComments: true,
   spots: [],
   comments: [],
   commentsBySpot: new Map(),
@@ -127,11 +129,43 @@ const el = {
 
 let toastTimer = null;
 
-function showToast(message) {
-  el.toast.textContent = message;
+function showToast(message, variant = 'default', durationMs = 2800) {
+  el.toast.replaceChildren();
+  el.toast.className = variant === 'success' ? 'toast success' : 'toast';
+  if (variant === 'success') {
+    const check = document.createElement('span');
+    check.className = 'toast-check';
+    check.textContent = '✓';
+    el.toast.appendChild(check);
+  }
+  const text = document.createElement('span');
+  text.textContent = message;
+  el.toast.appendChild(text);
   el.toast.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.toast.classList.add('hidden'), 2600);
+  toastTimer = setTimeout(() => el.toast.classList.add('hidden'), durationMs);
+}
+
+function createLoadingBox(label = 'Đang tải...') {
+  const box = document.createElement('div');
+  box.className = 'loading-box';
+  const spinner = document.createElement('span');
+  spinner.className = 'spinner';
+  const text = document.createElement('span');
+  text.textContent = label;
+  box.appendChild(spinner);
+  box.appendChild(text);
+  return box;
+}
+
+function setButtonLoading(btn, label) {
+  btn.replaceChildren();
+  const spin = document.createElement('span');
+  spin.className = 'btn-spinner';
+  const txt = document.createElement('span');
+  txt.textContent = label;
+  btn.appendChild(spin);
+  btn.appendChild(txt);
 }
 
 function loadLikedIds() {
@@ -341,6 +375,11 @@ function renderCommentsModal() {
 
   el.commentsList.replaceChildren();
 
+  if (state.isLoadingComments) {
+    el.commentsList.appendChild(createLoadingBox('Đang tải bình luận...'));
+    return;
+  }
+
   if (!list.length) {
     const empty = document.createElement('div');
     empty.className = 'comment-empty';
@@ -489,7 +528,7 @@ function openSpotActions(spot) {
         return;
       }
       deleteBtn.disabled = true;
-      deleteBtn.innerHTML = '<span>Đang xoá...</span><span>...</span>';
+      deleteBtn.innerHTML = '<span>Đang tải · Đang xoá...</span><span>...</span>';
       await deleteSpot(spot);
     });
     menu.appendChild(deleteBtn);
@@ -657,6 +696,11 @@ function renderFeed() {
   el.feedList.replaceChildren();
   renderActiveFilterBar();
 
+  if (state.isLoadingSpots) {
+    el.feedList.appendChild(createLoadingBox('Đang tải danh sách quán...'));
+    return;
+  }
+
   let visible = state.spots;
   if (state.onlyLiked) {
     visible = visible.filter((s) => state.likedIds.has(s.id));
@@ -705,6 +749,12 @@ function renderFeed() {
 
 function renderDistrictBoard() {
   el.districtBoard.replaceChildren();
+
+  if (state.isLoadingSpots) {
+    el.districtBoard.appendChild(createLoadingBox('Đang tải danh sách quán...'));
+    return;
+  }
+
   const q = state.searchQuery.trim().toLowerCase();
 
   const matching = q
@@ -933,7 +983,7 @@ async function compressPhotoForFirestore(file) {
 async function handleFileSelected(file) {
   if (!file) return;
   el.formError.classList.add('hidden');
-  el.photoMeta.textContent = 'Đang xử lý ảnh...';
+  el.photoMeta.textContent = 'Đang tải ảnh...';
   try {
     const { dataUrl } = await compressPhotoForFirestore(file);
     state.photoData = dataUrl;
@@ -958,7 +1008,7 @@ async function fillCurrentLocation() {
   }
 
   el.locateBtn.disabled = true;
-  el.locateBtn.textContent = '...';
+  el.locateBtn.textContent = 'Đang tải...';
 
   try {
     const pos = await new Promise((resolve, reject) => {
@@ -995,7 +1045,7 @@ async function fillCurrentLocation() {
     });
     if (matched) {
       setFormDistrict(matched);
-      showToast(`Đã tự chọn: ${matched}`);
+      showToast(`Đã tự chọn: ${matched}`, 'success');
     }
   } catch {
     showToast('Chưa lấy được vị trí, bạn nhập tay địa chỉ nhé');
@@ -1041,7 +1091,7 @@ async function deleteSpot(spot) {
       renderAll();
     }
     el.detailModal.classList.add('hidden');
-    showToast(`Đã xoá ${spot.name}`);
+    showToast(`Đã xoá ${spot.name} thành công!`, 'success');
   } catch {
     el.detailModal.classList.add('hidden');
     showToast('Không thể xoá bài này, bạn thử lại nhé');
@@ -1068,7 +1118,13 @@ async function deleteComment(comment) {
 }
 
 async function connectBackend() {
+  state.isLoadingSpots = true;
+  state.isLoadingComments = true;
+  renderAll();
+
   if (!isValidFirebaseConfig(DEFAULT_FIREBASE_CONFIG)) {
+    state.isLoadingSpots = false;
+    state.isLoadingComments = false;
     state.spots = loadDemoList(STORAGE_DEMO_SPOTS_KEY);
     state.comments = loadDemoList(STORAGE_DEMO_COMMENTS_KEY);
     rebuildCommentsIndex();
@@ -1116,6 +1172,7 @@ async function connectBackend() {
     state.spotsUnsubscribe = fsMod.onSnapshot(
       spotsQuery,
       (snapshot) => {
+        state.isLoadingSpots = false;
         state.spots = snapshot.docs.map((docSnap) => {
           const d = docSnap.data();
           const ts = d.createdAt?.toMillis ? d.createdAt.toMillis() : Date.now();
@@ -1135,6 +1192,8 @@ async function connectBackend() {
         renderAll();
       },
       () => {
+        state.isLoadingSpots = false;
+        renderAll();
         showToast('Không tải được danh sách quán, bạn thử tải lại trang nhé');
       }
     );
@@ -1148,6 +1207,7 @@ async function connectBackend() {
     state.commentsUnsubscribe = fsMod.onSnapshot(
       commentsQuery,
       (snapshot) => {
+        state.isLoadingComments = false;
         state.comments = snapshot.docs.map((docSnap) => {
           const d = docSnap.data();
           const ts = d.createdAt?.toMillis ? d.createdAt.toMillis() : Date.now();
@@ -1164,10 +1224,14 @@ async function connectBackend() {
         renderAll();
       },
       () => {
-        // Ignore silent read errors until comments rules propagate
+        state.isLoadingComments = false;
+        renderAll();
       }
     );
   } catch {
+    state.isLoadingSpots = false;
+    state.isLoadingComments = false;
+    renderAll();
     showToast('Kết nối mạng không ổn định, bạn thử tải lại trang nhé');
   }
 }
@@ -1280,6 +1344,8 @@ function wireEvents() {
 
     state.isSendingComment = true;
     el.commentSendBtn.disabled = true;
+    const prevPlaceholder = el.commentTextInput.placeholder;
+    el.commentTextInput.placeholder = 'Đang tải...';
 
     try {
       if (state.db && state.firestoreApi) {
@@ -1305,11 +1371,13 @@ function wireEvents() {
         renderAll();
       }
       el.commentTextInput.value = '';
+      showToast('Đã gửi bình luận thành công!', 'success');
     } catch {
       showToast('Gửi bình luận chưa thành công, bạn thử lại nhé');
     } finally {
       state.isSendingComment = false;
       el.commentSendBtn.disabled = false;
+      el.commentTextInput.placeholder = prevPlaceholder;
     }
   });
 
@@ -1361,7 +1429,7 @@ function wireEvents() {
     const isEditing = Boolean(state.editingSpotId);
     state.isSubmitting = true;
     el.submitBtn.disabled = true;
-    el.submitBtn.textContent = isEditing ? 'Đang lưu...' : 'Đang gửi...';
+    setButtonLoading(el.submitBtn, isEditing ? 'Đang tải · Lưu thay đổi...' : 'Đang tải · Đang đăng quán...');
 
     try {
       if (state.db && state.firestoreApi) {
@@ -1407,15 +1475,18 @@ function wireEvents() {
       state.districtFilter = '';
       state.onlyLiked = false;
       switchTab('feed');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       showToast(
         isEditing
-          ? `Đã cập nhật ${savedName} (${savedDistrict})`
-          : `Đã gửi ${savedName} (${savedDistrict})`
+          ? `Cập nhật quán thành công! (${savedName})`
+          : `Đăng quán thành công! · ${savedName} (${savedDistrict})`,
+        'success',
+        4000
       );
     } catch {
       el.formError.textContent = isEditing
         ? 'Lưu thay đổi chưa thành công, bạn thử lại nhé.'
-        : 'Gửi quán chưa thành công, bạn thử lại nhé.';
+        : 'Đăng quán chưa thành công, bạn thử lại nhé.';
       el.formError.classList.remove('hidden');
     } finally {
       state.isSubmitting = false;

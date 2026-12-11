@@ -230,4 +230,8 @@ test('all static entry files exist, index.html hides technical Firebase UI, and 
   assert.match(html, /type="module" src="\.\/app\.js"/);
   assert.match(html, /capture="environment"/);
   assert.doesNotMatch(html, /firebase|firestore|firebaseConfig/i);
+
+  const appJs = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  assert.match(appJs, /Đang tải/);
+  assert.match(appJs, /Đăng quán thành công!/);
 });

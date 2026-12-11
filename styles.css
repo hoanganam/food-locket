@@ -520,6 +520,48 @@ body {
   text-overflow: ellipsis;
 }
 
+/* Loading Indicator */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.loading-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 20px;
+  background: var(--surface);
+  border-radius: 26px;
+  color: var(--muted-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 2.2px solid rgba(17, 17, 19, 0.14);
+  border-top-color: var(--ink);
+  animation: spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+.btn-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.32);
+  border-top-color: #ffffff;
+  animation: spin 0.7s linear infinite;
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 8px;
+}
+
 /* Empty State */
 .empty-state {
   text-align: center;
@@ -648,21 +690,56 @@ body {
 }
 
 /* Toast Notification */
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
 .toast {
   position: fixed;
   left: 50%;
-  top: calc(16px + env(safe-area-inset-top));
+  top: calc(64px + env(safe-area-inset-top));
   transform: translateX(-50%);
-  background: rgba(20, 20, 22, 0.92);
+  background: rgba(20, 20, 22, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   color: #ffffff;
-  padding: 10px 16px;
+  padding: 11px 18px;
   border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 700;
   z-index: 60;
   max-width: calc(100% - 32px);
   text-align: center;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  animation: toastIn 0.2s ease;
+}
+
+.toast.success {
+  background: #111113;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+
+.toast-check {
+  width: 19px;
+  height: 19px;
+  border-radius: 999px;
+  background: #22c55e;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
 }
 
 /* Modal Sheet — Clean Light iOS Sheet */
