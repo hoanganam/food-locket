@@ -25,11 +25,11 @@ import {
   tokenizeCommentMentions,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=26';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=26';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=26';
+} from './config-utils.js?v=27';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=27';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=27';
 
-const DEFAULT_APP_ICON_URL = './icon-180.png?v=26';
+const DEFAULT_APP_ICON_URL = './icon-180.png?v=27';
 const TOPBAR_NOTIF_ROTATE_MS = 700;
 
 const ICON_SVG = {

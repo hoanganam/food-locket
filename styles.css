@@ -357,7 +357,12 @@ body.toast-open #topbarNotifPill {
 
 /* Feed Cards — Editorial Minimalist Style */
 .feed-section {
-  padding: 0 18px;
+  padding: 0 6px;
+}
+
+.feed-section .loading-box,
+.feed-section .empty-state {
+  margin: 0 12px;
 }
 
 .feed-list {
@@ -377,6 +382,7 @@ body.toast-open #topbarNotifPill {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  padding: 0 12px;
 }
 
 .post-author-wrap {
@@ -697,7 +703,7 @@ body.toast-open #topbarNotifPill {
   position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: 26px;
+  border-radius: 22px;
   overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--card-border);
@@ -921,7 +927,7 @@ body.toast-open #topbarNotifPill {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 2px;
+  padding: 0 12px;
 }
 
 .post-actions-left {
@@ -1859,7 +1865,7 @@ body.toast-open #topbarNotifPill {
 /* Post Caption / Dish Recommend Note */
 .post-note {
   margin: 0;
-  padding: 0 2px;
+  padding: 0 12px;
   font-size: 13.5px;
   line-height: 1.45;
   color: var(--ink);
@@ -1885,7 +1891,7 @@ body.toast-open #topbarNotifPill {
 .comment-preview-btn {
   border: 0;
   background: transparent;
-  padding: 2px 2px 0;
+  padding: 2px 12px 0;
   text-align: left;
   cursor: pointer;
   color: var(--muted-2);
