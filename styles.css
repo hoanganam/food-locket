@@ -538,6 +538,131 @@ body {
   text-overflow: ellipsis;
 }
 
+.post-district-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.like-rate-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.action-sep {
+  color: #d4d4da;
+  font-size: 13px;
+  font-weight: 500;
+  user-select: none;
+  line-height: 1;
+}
+
+.rate-trigger.has-avg svg {
+  fill: #f59e0b;
+  stroke: #f59e0b;
+}
+
+.rate-trigger.has-avg {
+  color: var(--ink);
+}
+
+.rate-trigger.rated svg {
+  fill: #f59e0b;
+  stroke: #f59e0b;
+}
+
+.rate-trigger.rated {
+  color: #d97706;
+}
+
+@keyframes ratingPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.9);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.rating-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  z-index: 24;
+  background: #ffffff;
+  border: 1px solid rgba(17, 17, 19, 0.08);
+  border-radius: 20px;
+  padding: 10px 12px;
+  box-shadow: 0 14px 36px rgba(17, 17, 19, 0.16);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 214px;
+  animation: ratingPopIn 0.24s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.rating-stars-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rating-star-btn {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #d1d5db;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.14s ease;
+}
+
+.rating-star-btn:active {
+  transform: scale(1.26);
+}
+
+.rating-star-btn svg {
+  width: 24px;
+  height: 24px;
+}
+
+.rating-star-btn.active svg {
+  fill: #f59e0b;
+  stroke: #f59e0b;
+}
+
+.rating-pop-hint {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.rating-voters {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  max-width: 220px;
+  line-height: 1.35;
+}
+
 .more-btn {
   border: 0;
   background: transparent;

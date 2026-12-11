@@ -20,6 +20,7 @@ import {
   formatTopbarNotifSummary,
   getActiveMentionQuery,
   getCommentPhotoPreview,
+  getRatingReaction,
   getSpotPhotos,
   isValidFirebaseConfig,
   normalizePin,
@@ -27,6 +28,8 @@ import {
   rankSpotsForEatToday,
   resolvePhotoFrameAspect,
   sanitizeAvatarData,
+  sanitizeRatingsMap,
+  summarizeSpotRatings,
   tokenizeCommentMentions,
   validateCommentInput,
   validateSpotInput,
@@ -494,6 +497,21 @@ test('buildLatestPhotoStories merges latest post photos and comment photos newes
   assert.equal(resolvePhotoFrameAspect(1920, 1080), '5 / 4');
   assert.equal(resolvePhotoFrameAspect(1000, 1000), '1 / 1');
   assert.equal(resolvePhotoFrameAspect(0, 0), '1 / 1');
+
+  // Star rating sanitization, aggregation, and playful reactions
+  assert.deepEqual(sanitizeRatingsMap({ s1: 5, s2: 0, s3: 6, s4: '4' }), { s1: 5, s4: 4 });
+  assert.match(getRatingReaction(5), /Đỉnh nóc/i);
+  assert.match(getRatingReaction(1), /Né gấp/i);
+
+  const profiles = new Map([
+    ['2110', { pin: '2110', name: 'Đức Anh', ratings: { s1: 4 } }],
+    ['1710', { pin: '1710', name: 'Kitty Lê', ratings: { s1: 5 } }],
+  ]);
+  const summary = summarizeSpotRatings('s1', profiles, '2110', { s1: 5 });
+  assert.equal(summary.count, 2);
+  assert.equal(summary.avgText, '5.0');
+  assert.equal(summary.ownScore, 5);
+  assert.equal(summary.voters.length, 2);
 });
 
 test('formatPhotonSuggestion and dedupePlaceSuggestions normalize places and auto-resolve TP.HCM districts', () => {

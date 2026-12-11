@@ -12,6 +12,7 @@ import {
   formatTopbarNotifSummary,
   getActiveMentionQuery,
   getCommentPhotoPreview,
+  getRatingReaction,
   getSpotPhotos,
   isValidFirebaseConfig,
   MAX_PHOTOS_PER_SPOT,
@@ -19,14 +20,16 @@ import {
   rankSpotsForEatToday,
   resolvePhotoFrameAspect,
   sanitizeAvatarData,
+  sanitizeRatingsMap,
+  summarizeSpotRatings,
   tokenizeCommentMentions,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=21';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=21';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=21';
+} from './config-utils.js?v=22';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=22';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=22';
 
-const DEFAULT_APP_ICON_URL = './icon-180.png?v=21';
+const DEFAULT_APP_ICON_URL = './icon-180.png?v=22';
 const TOPBAR_NOTIF_ROTATE_MS = 700;
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
@@ -37,6 +40,7 @@ const STORAGE_PIN_KEY = 'food_locket_pin_v1';
 const STORAGE_AUTHOR_KEY = 'food_locket_author_v1';
 const STORAGE_AVATAR_KEY = 'food_locket_avatar_v1';
 const STORAGE_LIKES_KEY = 'food_locket_likes_v1';
+const STORAGE_RATINGS_KEY = 'food_locket_ratings_v1';
 const FIREBASE_SDK_VERSION = '11.4.0';
 
 const SHORT_DISTRICT = {
@@ -115,6 +119,8 @@ const state = {
   isSendingComment: false,
   isSyncingProfile: false,
   likedIds: loadLikedIds(),
+  ratings: loadRatings(),
+  openRatingSpotId: '',
 };
 
 const el = {
@@ -357,10 +363,46 @@ function loadLikedIds() {
   }
 }
 
+function loadRatings() {
+  try {
+    return sanitizeRatingsMap(JSON.parse(localStorage.getItem(STORAGE_RATINGS_KEY) || '{}'));
+  } catch {
+    return {};
+  }
+}
+
 function saveLikedIds() {
   localStorage.setItem(STORAGE_LIKES_KEY, JSON.stringify([...state.likedIds]));
   updateCachedOwnProfile({ likedIds: [...state.likedIds] });
   syncCurrentProfileToServer();
+}
+
+function saveRatings() {
+  const clean = sanitizeRatingsMap(state.ratings);
+  state.ratings = clean;
+  localStorage.setItem(STORAGE_RATINGS_KEY, JSON.stringify(clean));
+  updateCachedOwnProfile({ ratings: clean });
+  syncCurrentProfileToServer();
+}
+
+function setSpotRating(spot, score) {
+  if (!spot?.id) return;
+  const current = state.ratings[spot.id] || 0;
+  const next = current === score ? 0 : score;
+  if (next > 0) {
+    state.ratings[spot.id] = next;
+  } else {
+    delete state.ratings[spot.id];
+  }
+  saveRatings();
+  if (next > 0) {
+    const stars = '⭐'.repeat(next);
+    showToast(`${stars} ${getRatingReaction(next)}`, 'success', 2600);
+  } else {
+    showToast('Đã bỏ chấm sao');
+  }
+  state.openRatingSpotId = '';
+  renderAll();
 }
 
 function countSpotLikes(spotId) {
@@ -414,6 +456,7 @@ function updateCachedOwnProfile(patch) {
     name: (localStorage.getItem(STORAGE_AUTHOR_KEY) || '').trim() || `Bạn #${state.accountPin}`,
     avatar: sanitizeAvatarData(localStorage.getItem(STORAGE_AVATAR_KEY) || ''),
     likedIds: [...state.likedIds],
+    ratings: { ...state.ratings },
     ownerUid: state.currentUid || '',
   };
   const next = { ...prev, ...patch };
@@ -1922,10 +1965,21 @@ function buildPostCard(spot) {
 
   const sub = document.createElement('p');
   sub.className = 'post-sub';
+  if (spot.district) {
+    const distLink = document.createElement('button');
+    distLink.type = 'button';
+    distLink.className = 'post-district-link';
+    distLink.textContent = spot.district;
+    distLink.addEventListener('click', () => setDistrictFilter(spot.district));
+    sub.appendChild(distLink);
+    sub.appendChild(document.createTextNode(' · '));
+  }
   const authorLabel = spotAuthorName && spotAuthorName !== 'Ẩn danh' ? `bởi ${spotAuthorName}` : '';
-  sub.textContent = [spot.address, authorLabel, formatRelativeTime(spot.createdAtMs)]
-    .filter(Boolean)
-    .join(' · ');
+  sub.appendChild(
+    document.createTextNode(
+      [spot.address, authorLabel, formatRelativeTime(spot.createdAtMs)].filter(Boolean).join(' · ')
+    )
+  );
 
   meta.appendChild(title);
   meta.appendChild(sub);
@@ -1985,6 +2039,11 @@ function buildPostCard(spot) {
 
   const isLiked = state.likedIds.has(spot.id);
   const likeCount = countSpotLikes(spot.id);
+  const ratingInfo = summarizeSpotRatings(spot.id, state.profilesByPin, state.accountPin, state.ratings);
+
+  const likeRateGroup = document.createElement('div');
+  likeRateGroup.className = 'like-rate-group';
+
   const likeBtn = document.createElement('button');
   likeBtn.type = 'button';
   likeBtn.className = `action-btn ${isLiked ? 'liked' : ''}`;
@@ -1997,6 +2056,71 @@ function buildPostCard(spot) {
     likeBtn.appendChild(likeSpan);
   }
   likeBtn.addEventListener('click', () => toggleSpotLike(spot));
+
+  const sep = document.createElement('span');
+  sep.className = 'action-sep';
+  sep.textContent = '|';
+
+  const rateBtn = document.createElement('button');
+  rateBtn.type = 'button';
+  rateBtn.className = `action-btn rate-trigger ${ratingInfo.ownScore > 0 ? 'rated' : ratingInfo.count > 0 ? 'has-avg' : ''}`;
+  rateBtn.setAttribute('aria-label', 'Chấm sao quán này');
+  rateBtn.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+  if (ratingInfo.avgText) {
+    const avgSpan = document.createElement('span');
+    avgSpan.textContent = ratingInfo.avgText;
+    rateBtn.appendChild(avgSpan);
+  }
+  rateBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    state.openRatingSpotId = state.openRatingSpotId === spot.id ? '' : spot.id;
+    renderFeed();
+  });
+
+  likeRateGroup.appendChild(likeBtn);
+  likeRateGroup.appendChild(sep);
+  likeRateGroup.appendChild(rateBtn);
+
+  if (state.openRatingSpotId === spot.id) {
+    const pop = document.createElement('div');
+    pop.className = 'rating-popover';
+    pop.addEventListener('click', (e) => e.stopPropagation());
+
+    const starsRow = document.createElement('div');
+    starsRow.className = 'rating-stars-row';
+    for (let s = 1; s <= 5; s += 1) {
+      const starBtn = document.createElement('button');
+      starBtn.type = 'button';
+      starBtn.className = `rating-star-btn ${s <= ratingInfo.ownScore ? 'active' : ''}`;
+      starBtn.setAttribute('aria-label', `Chấm ${s} sao`);
+      starBtn.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+      starBtn.addEventListener('click', () => setSpotRating(spot, s));
+      starsRow.appendChild(starBtn);
+    }
+    pop.appendChild(starsRow);
+
+    const hint = document.createElement('div');
+    hint.className = 'rating-pop-hint';
+    hint.textContent =
+      ratingInfo.ownScore > 0
+        ? `${ratingInfo.ownScore}★ · ${getRatingReaction(ratingInfo.ownScore)}`
+        : 'Chạm sao để chấm điểm vui!';
+    pop.appendChild(hint);
+
+    if (ratingInfo.voters.length > 0) {
+      const votersEl = document.createElement('div');
+      votersEl.className = 'rating-voters';
+      votersEl.textContent = ratingInfo.voters
+        .slice(0, 4)
+        .map((v) => `${v.name} ${v.score}★`)
+        .join(' · ');
+      pop.appendChild(votersEl);
+    }
+
+    likeRateGroup.appendChild(pop);
+  }
 
   const commentBtn = document.createElement('button');
   commentBtn.type = 'button';
@@ -2011,12 +2135,6 @@ function buildPostCard(spot) {
   }
   commentBtn.addEventListener('click', () => openCommentsModal(spot));
 
-  const districtBtn = document.createElement('button');
-  districtBtn.type = 'button';
-  districtBtn.className = 'district-inline-btn';
-  districtBtn.textContent = spot.district;
-  districtBtn.addEventListener('click', () => setDistrictFilter(spot.district));
-
   const mapBtn = document.createElement('a');
   mapBtn.className = 'action-btn';
   mapBtn.href = buildGoogleMapsUrl(spot);
@@ -2025,9 +2143,8 @@ function buildPostCard(spot) {
   mapBtn.innerHTML =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span>Maps</span>';
 
-  leftActions.appendChild(likeBtn);
+  leftActions.appendChild(likeRateGroup);
   leftActions.appendChild(commentBtn);
-  leftActions.appendChild(districtBtn);
   leftActions.appendChild(mapBtn);
 
   const shareBtn = document.createElement('button');
@@ -2916,6 +3033,7 @@ async function syncCurrentProfileToServer(overrides = {}) {
   const avatar =
     overrides.avatar !== undefined ? sanitizeAvatarData(overrides.avatar) : getAuthorAvatar();
   const likedArr = [...state.likedIds].slice(0, 200);
+  const ratingsObj = sanitizeRatingsMap(state.ratings);
 
   if (state.db && state.firestoreApi) {
     state.isSyncingProfile = true;
@@ -2930,12 +3048,19 @@ async function syncCurrentProfileToServer(overrides = {}) {
           name,
           avatar,
           likedIds: likedArr,
+          ratings: ratingsObj,
           ownerUid: uid,
           updatedAt: state.firestoreApi.serverTimestamp(),
         },
         { merge: true }
       );
-      updateCachedOwnProfile({ name, avatar, likedIds: likedArr, ownerUid: uid });
+      updateCachedOwnProfile({
+        name,
+        avatar,
+        likedIds: likedArr,
+        ratings: ratingsObj,
+        ownerUid: uid,
+      });
       return true;
     } catch {
       return false;
@@ -2946,7 +3071,14 @@ async function syncCurrentProfileToServer(overrides = {}) {
     const demoProfiles = loadDemoList(STORAGE_DEMO_PROFILES_KEY).filter(
       (p) => p.pin !== state.accountPin
     );
-    const updated = { pin: state.accountPin, name, avatar, likedIds: likedArr, ownerUid: 'demo' };
+    const updated = {
+      pin: state.accountPin,
+      name,
+      avatar,
+      likedIds: likedArr,
+      ratings: ratingsObj,
+      ownerUid: 'demo',
+    };
     demoProfiles.push(updated);
     saveDemoList(STORAGE_DEMO_PROFILES_KEY, demoProfiles);
     state.profilesByPin.set(state.accountPin, updated);
@@ -2964,6 +3096,10 @@ function applyLoadedProfile(profile) {
   if (Array.isArray(profile.likedIds)) {
     state.likedIds = new Set(profile.likedIds);
     localStorage.setItem(STORAGE_LIKES_KEY, JSON.stringify([...state.likedIds]));
+  }
+  if (profile.ratings && typeof profile.ratings === 'object') {
+    state.ratings = sanitizeRatingsMap(profile.ratings);
+    localStorage.setItem(STORAGE_RATINGS_KEY, JSON.stringify(state.ratings));
   }
   updateAvatarBadge();
 }
@@ -3017,6 +3153,7 @@ async function lookupProfileByPin(pin) {
           name: d.name || `Bạn #${pin}`,
           avatar: sanitizeAvatarData(d.avatar),
           likedIds: Array.isArray(d.likedIds) ? d.likedIds : [],
+          ratings: sanitizeRatingsMap(d.ratings),
           ownerUid: d.ownerUid || '',
         };
       }
@@ -3263,6 +3400,7 @@ async function connectBackend() {
             name: d.name || `Bạn #${pin}`,
             avatar: sanitizeAvatarData(d.avatar),
             likedIds: Array.isArray(d.likedIds) ? d.likedIds : [],
+            ratings: sanitizeRatingsMap(d.ratings),
             ownerUid: d.ownerUid || '',
           };
           byPin.set(pin, profile);
@@ -3761,6 +3899,12 @@ function wireEvents() {
     },
     { passive: true }
   );
+  document.addEventListener('click', () => {
+    if (state.openRatingSpotId) {
+      state.openRatingSpotId = '';
+      renderFeed();
+    }
+  });
   document.addEventListener('keydown', (e) => {
     if (el.storyViewerModal.classList.contains('hidden')) return;
     if (!el.commentsModal.classList.contains('hidden')) return;

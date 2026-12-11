@@ -783,6 +783,98 @@ export function resolvePhotoFrameAspect(width, height) {
   return '1 / 1';
 }
 
+const RATING_REACTIONS = {
+  1: 'Né gấp nha cả nhà 😅',
+  2: 'Ăn cho biết thôi á 🫠',
+  3: 'Ổn áp, ăn tạm được 👌',
+  4: 'Ngon nha, đáng thử! 😋',
+  5: 'Đỉnh nóc kịch trần! 🔥',
+};
+
+/** Return a playful Vietnamese reaction label for a 1..5 star rating. */
+export function getRatingReaction(score) {
+  const n = Math.round(Number(score));
+  return RATING_REACTIONS[n] || '';
+}
+
+/** Validate and clamp a user's spotId -> 1..5 rating map (max 200 entries). */
+export function sanitizeRatingsMap(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const clean = {};
+  let count = 0;
+  for (const [spotId, val] of Object.entries(raw)) {
+    const key = String(spotId || '').trim().slice(0, 128);
+    const num = Math.round(Number(val));
+    if (!key || !Number.isFinite(num) || num < 1 || num > 5) continue;
+    clean[key] = num;
+    count += 1;
+    if (count >= 200) break;
+  }
+  return clean;
+}
+
+/** Aggregate group star ratings for a spot, prioritizing local ownRatings for instant UI feedback. */
+export function summarizeSpotRatings(spotId, profilesByPin, ownPin = '', ownRatings = {}) {
+  const cleanSpotId = String(spotId || '').trim();
+  const cleanOwnPin = normalizePin(ownPin);
+  const safeOwnRatings = sanitizeRatingsMap(ownRatings);
+  const ownScore = safeOwnRatings[cleanSpotId] || 0;
+
+  if (!cleanSpotId) {
+    return { avg: 0, avgText: '', count: 0, ownScore: 0, voters: [] };
+  }
+
+  const list =
+    profilesByPin instanceof Map
+      ? [...profilesByPin.values()]
+      : Array.isArray(profilesByPin)
+        ? profilesByPin
+        : [];
+
+  let sum = 0;
+  let count = 0;
+  let countedOwnPin = false;
+  const voters = [];
+
+  for (const profile of list) {
+    const pin = normalizePin(profile?.pin);
+    if (!pin) continue;
+    let score = 0;
+    if (cleanOwnPin && pin === cleanOwnPin) {
+      countedOwnPin = true;
+      score = ownScore;
+    } else {
+      const map = sanitizeRatingsMap(profile?.ratings);
+      score = map[cleanSpotId] || 0;
+    }
+    if (score >= 1 && score <= 5) {
+      sum += score;
+      count += 1;
+      voters.push({
+        pin,
+        name: String(profile?.name || `Bạn #${pin}`).trim(),
+        score,
+      });
+    }
+  }
+
+  if (!countedOwnPin && ownScore >= 1 && ownScore <= 5) {
+    sum += ownScore;
+    count += 1;
+    voters.push({ pin: cleanOwnPin || 'local', name: 'Bạn', score: ownScore });
+  }
+
+  voters.sort((a, b) => b.score - a.score);
+  const avg = count > 0 ? sum / count : 0;
+  return {
+    avg,
+    avgText: count > 0 ? avg.toFixed(1) : '',
+    count,
+    ownScore,
+    voters,
+  };
+}
+
 function normalizeSuggestionKey(text) {
   return String(text || '')
     .toLowerCase()
