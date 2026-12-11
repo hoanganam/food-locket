@@ -13,11 +13,11 @@ import {
   sanitizeAvatarData,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=14';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=14';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=14';
+} from './config-utils.js?v=15';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=15';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=15';
 
-const DEFAULT_APP_ICON_URL = './icon-180.png?v=14';
+const DEFAULT_APP_ICON_URL = './icon-180.png?v=15';
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';
@@ -87,6 +87,7 @@ const state = {
   replaceActivePhoto: false,
   isSubmitting: false,
   isSendingComment: false,
+  isSyncingProfile: false,
   likedIds: loadLikedIds(),
 };
 
@@ -330,26 +331,44 @@ function updateProfilePinUi() {
   }
 }
 
+function updateCachedOwnProfile(patch) {
+  if (!state.accountPin) return;
+  const prev = state.profilesByPin.get(state.accountPin) || {
+    pin: state.accountPin,
+    name: (localStorage.getItem(STORAGE_AUTHOR_KEY) || '').trim() || `Bạn #${state.accountPin}`,
+    avatar: sanitizeAvatarData(localStorage.getItem(STORAGE_AVATAR_KEY) || ''),
+    likedIds: [...state.likedIds],
+    ownerUid: state.currentUid || '',
+  };
+  const next = { ...prev, ...patch };
+  state.profilesByPin.set(state.accountPin, next);
+  if (next.ownerUid) state.profilesByUid.set(next.ownerUid, next);
+  if (state.currentUid) state.profilesByUid.set(state.currentUid, next);
+}
+
 function getAuthorName() {
+  const localName = (localStorage.getItem(STORAGE_AUTHOR_KEY) || '').trim();
+  if (localName) return localName;
   const liveProfile = state.accountPin ? state.profilesByPin.get(state.accountPin) : null;
-  return (liveProfile?.name || localStorage.getItem(STORAGE_AUTHOR_KEY) || '').trim();
+  return (liveProfile?.name || '').trim();
 }
 
 function setAuthorName(val) {
   const clean = String(val || '').trim().slice(0, 40);
   localStorage.setItem(STORAGE_AUTHOR_KEY, clean);
+  updateCachedOwnProfile({ name: clean || (state.accountPin ? `Bạn #${state.accountPin}` : '') });
   updateAvatarBadge();
 }
 
 function getAuthorAvatar() {
-  const liveProfile = state.accountPin ? state.profilesByPin.get(state.accountPin) : null;
-  return sanitizeAvatarData(liveProfile?.avatar ?? (localStorage.getItem(STORAGE_AVATAR_KEY) || ''));
+  return sanitizeAvatarData(localStorage.getItem(STORAGE_AVATAR_KEY) || '');
 }
 
 function setAuthorAvatar(dataUrl) {
   const clean = sanitizeAvatarData(dataUrl);
   if (clean) localStorage.setItem(STORAGE_AVATAR_KEY, clean);
   else localStorage.removeItem(STORAGE_AVATAR_KEY);
+  updateCachedOwnProfile({ avatar: clean });
   updateAvatarBadge();
 }
 
@@ -362,11 +381,15 @@ function resolveAuthorInfo(item) {
     (state.accountPin && item?.authorPin === state.accountPin) ||
     (state.currentUid && item?.ownerUid && item.ownerUid === state.currentUid);
 
-  const name =
-    liveProfile?.name || (isOwn ? getAuthorName() : '') || item?.author || 'Ẩn danh';
-  const avatar = sanitizeAvatarData(
-    liveProfile?.avatar || (isOwn ? getAuthorAvatar() : '') || item?.authorAvatar || ''
-  );
+  if (liveProfile) {
+    return {
+      name: liveProfile.name || item?.author || 'Ẩn danh',
+      avatar: sanitizeAvatarData(liveProfile.avatar || ''),
+    };
+  }
+
+  const name = (isOwn ? getAuthorName() : '') || item?.author || 'Ẩn danh';
+  const avatar = sanitizeAvatarData((isOwn ? getAuthorAvatar() : '') || item?.authorAvatar || '');
   return { name, avatar };
 }
 
@@ -1453,6 +1476,7 @@ async function compressAvatarFile(file) {
     for (const { dim, quality } of [
       { dim: 180, quality: 0.8 },
       { dim: 128, quality: 0.78 },
+      { dim: 128, quality: 0.6 },
     ]) {
       const canvas = document.createElement('canvas');
       canvas.width = dim;
@@ -1500,9 +1524,13 @@ async function handleAvatarSelected(file) {
     }
     setAuthorAvatar(compressed);
     renderAll();
-    showToast('Đã cập nhật ảnh đại diện thành công!', 'success');
-    syncCurrentProfileToServer();
-    syncAvatarToOwnSpots(compressed);
+    const synced = await syncCurrentProfileToServer({ avatar: compressed });
+    if (synced) {
+      showToast('Đã cập nhật ảnh đại diện thành công!', 'success');
+      syncAvatarToOwnSpots(compressed);
+    } else {
+      showToast('Lưu ảnh đại diện chưa thành công, bạn thử lại nhé');
+    }
   } catch {
     showToast('Không đọc được ảnh đại diện, bạn thử lại nhé');
   } finally {
@@ -1878,16 +1906,20 @@ async function ensureSignedIn() {
   return state.currentUid;
 }
 
-async function syncCurrentProfileToServer() {
-  if (!state.accountPin) return;
-  const name = getAuthorName() || `Bạn #${state.accountPin}`;
-  const avatar = getAuthorAvatar();
+async function syncCurrentProfileToServer(overrides = {}) {
+  if (!state.accountPin) return true;
+  const name =
+    (overrides.name !== undefined ? String(overrides.name).trim().slice(0, 40) : getAuthorName()) ||
+    `Bạn #${state.accountPin}`;
+  const avatar =
+    overrides.avatar !== undefined ? sanitizeAvatarData(overrides.avatar) : getAuthorAvatar();
   const likedArr = [...state.likedIds].slice(0, 200);
 
   if (state.db && state.firestoreApi) {
+    state.isSyncingProfile = true;
     try {
       const uid = await ensureSignedIn();
-      if (!uid) return;
+      if (!uid) return false;
       const ref = state.firestoreApi.doc(state.db, 'profiles', state.accountPin);
       await state.firestoreApi.setDoc(
         ref,
@@ -1901,8 +1933,12 @@ async function syncCurrentProfileToServer() {
         },
         { merge: true }
       );
+      updateCachedOwnProfile({ name, avatar, likedIds: likedArr, ownerUid: uid });
+      return true;
     } catch {
-      // Non-blocking profile sync
+      return false;
+    } finally {
+      state.isSyncingProfile = false;
     }
   } else {
     const demoProfiles = loadDemoList(STORAGE_DEMO_PROFILES_KEY).filter(
@@ -1913,6 +1949,7 @@ async function syncCurrentProfileToServer() {
     saveDemoList(STORAGE_DEMO_PROFILES_KEY, demoProfiles);
     state.profilesByPin.set(state.accountPin, updated);
     renderAll();
+    return true;
   }
 }
 
@@ -2233,7 +2270,14 @@ async function connectBackend() {
         state.profilesByUid = byUid;
 
         if (state.accountPin && byPin.has(state.accountPin)) {
-          applyLoadedProfile(byPin.get(state.accountPin));
+          if (state.isSyncingProfile) {
+            updateCachedOwnProfile({
+              name: getAuthorName() || byPin.get(state.accountPin).name,
+              avatar: getAuthorAvatar(),
+            });
+          } else {
+            applyLoadedProfile(byPin.get(state.accountPin));
+          }
         }
         renderAll();
       },
@@ -2554,12 +2598,18 @@ function wireEvents() {
   el.profileAvatarPreviewBtn.addEventListener('click', () => el.avatarInput.click());
   el.changeAvatarBtn.addEventListener('click', () => el.avatarInput.click());
   el.avatarInput.addEventListener('change', (e) => handleAvatarSelected(e.target.files?.[0]));
-  el.removeAvatarBtn.addEventListener('click', () => {
+  el.removeAvatarBtn.addEventListener('click', async () => {
+    el.removeAvatarBtn.disabled = true;
     setAuthorAvatar('');
     renderAll();
-    showToast('Đã xoá ảnh đại diện', 'success');
-    syncCurrentProfileToServer();
-    syncAvatarToOwnSpots('');
+    const synced = await syncCurrentProfileToServer({ avatar: '' });
+    el.removeAvatarBtn.disabled = false;
+    if (synced) {
+      showToast('Đã xoá ảnh đại diện', 'success');
+      syncAvatarToOwnSpots('');
+    } else {
+      showToast('Xoá ảnh đại diện chưa thành công, bạn thử lại nhé');
+    }
   });
   el.profilePinPill.addEventListener('click', () => {
     state.pinRevealed = !state.pinRevealed;
@@ -2574,11 +2624,14 @@ function wireEvents() {
     el.saveProfileNameBtn.disabled = true;
     el.saveProfileNameBtn.textContent = 'Đang tải...';
     setAuthorName(newName);
-    await syncCurrentProfileToServer();
+    const synced = await syncCurrentProfileToServer({ name: newName });
     renderAll();
     el.saveProfileNameBtn.disabled = false;
     el.saveProfileNameBtn.textContent = 'Lưu tên';
-    showToast('Đã cập nhật tên thành công!', 'success');
+    showToast(
+      synced ? 'Đã cập nhật tên thành công!' : 'Lưu tên chưa thành công, bạn thử lại nhé',
+      synced ? 'success' : 'default'
+    );
   });
   el.switchAccountBtn.addEventListener('click', () => {
     el.profileModal.classList.add('hidden');
