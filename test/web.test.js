@@ -4,8 +4,10 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   buildGoogleMapsUrl,
+  buildLatestPhotoStories,
   buildNotificationPayloads,
   buildPinCredentials,
+  calcDistanceKm,
   canDeleteComment,
   canManageSpot,
   decodeConfigHash,
@@ -13,6 +15,7 @@ import {
   encodeConfigHash,
   extractMentionsFromText,
   filterMentionCandidates,
+  formatDistanceLabel,
   formatPhotonSuggestion,
   formatTopbarNotifSummary,
   getActiveMentionQuery,
@@ -21,6 +24,7 @@ import {
   isValidFirebaseConfig,
   normalizePin,
   parseFirebaseConfigInput,
+  rankSpotsForEatToday,
   sanitizeAvatarData,
   tokenizeCommentMentions,
   validateCommentInput,
@@ -422,6 +426,67 @@ test('mention autocomplete, extraction, highlighting, and notification payloads 
   );
 });
 
+test('rankSpotsForEatToday ranks nearest spots first using GPS pin or district centroid fallback', () => {
+  const userInNhaBe = { lat: 10.676, lng: 106.725 };
+  const spots = [
+    { id: 'q1', name: 'Phở Hòa', district: 'Quận 1', photoData: 'data:image/jpeg;base64,a', createdAtMs: 300 },
+    { id: 'nb', name: 'Phở Lý Quốc Sư', district: 'Nhà Bè', lat: 10.678, lng: 106.724, photoData: 'data:image/jpeg;base64,b', createdAtMs: 100 },
+    { id: 'q7', name: 'Hadilao', district: 'Quận 7', photoData: 'data:image/jpeg;base64,c', createdAtMs: 200 },
+  ];
+
+  const ranked = rankSpotsForEatToday(spots, userInNhaBe);
+  assert.deepEqual(
+    ranked.map((r) => r.spot.id),
+    ['nb', 'q7', 'q1']
+  );
+  assert.equal(ranked[0].approx, false);
+  assert.equal(ranked[1].approx, true);
+  assert.match(ranked[0].distanceLabel, /^Cách bạn \d+ m$/);
+  assert.match(ranked[1].distanceLabel, /^Cách bạn ~\d+(\.\d)? km$/);
+  assert.ok(calcDistanceKm(10.676, 106.725, 10.678, 106.724) < 0.5);
+  assert.equal(formatDistanceLabel(0.32), 'Cách bạn 300 m');
+  assert.equal(formatDistanceLabel(2.46, { approx: true }), 'Cách bạn ~2.5 km');
+});
+
+test('buildLatestPhotoStories merges latest post photos and comment photos newest-first', () => {
+  const spots = [
+    {
+      id: 's1',
+      name: 'Hadilao',
+      district: 'Quận 7',
+      photoData: 'data:image/jpeg;base64,s1a',
+      extraPhotos: ['data:image/jpeg;base64,s1b'],
+      createdAtMs: 1000,
+    },
+    {
+      id: 's2',
+      name: 'Phở Lý Quốc Sư',
+      district: 'Nhà Bè',
+      photoData: 'data:image/jpeg;base64,s2a',
+      createdAtMs: 2000,
+    },
+  ];
+  const comments = [
+    { id: 'c1', spotId: 's1', text: 'text only', createdAtMs: 5000 },
+    { id: 'c2', spotId: 's1', text: 'Nước lẩu ngon!', photoData: 'data:image/jpeg;base64,c2p', createdAtMs: 3000 },
+  ];
+
+  const stories = buildLatestPhotoStories(spots, comments, { maxItems: 10 });
+  assert.equal(stories.length, 4);
+  assert.deepEqual(
+    stories.map((s) => s.photoUrl),
+    [
+      'data:image/jpeg;base64,c2p',
+      'data:image/jpeg;base64,s2a',
+      'data:image/jpeg;base64,s1a',
+      'data:image/jpeg;base64,s1b',
+    ]
+  );
+  assert.equal(stories[0].isCommentPhoto, true);
+  assert.equal(stories[0].spot.name, 'Hadilao');
+  assert.equal(stories[1].isCommentPhoto, false);
+});
+
 test('formatPhotonSuggestion and dedupePlaceSuggestions normalize places and auto-resolve TP.HCM districts', () => {
   const s1 = formatPhotonSuggestion({
     geometry: { coordinates: [106.6927189, 10.7713922] },
@@ -513,6 +578,8 @@ test('all static entry files exist, index.html has valid unique structure and hi
   assert.equal((html.match(/id="notifTopBtn"/g) || []).length, 1);
   assert.equal((html.match(/id="topbarNotifPill"/g) || []).length, 1);
   assert.equal((html.match(/id="notifModal"/g) || []).length, 1);
+  assert.equal((html.match(/id="eatTodayModal"/g) || []).length, 1);
+  assert.equal((html.match(/id="storyViewerModal"/g) || []).length, 1);
   assert.equal((html.match(/id="mentionMenu"/g) || []).length, 1);
   assert.equal((html.match(/id="shareTopBtn"/g) || []).length, 0);
   assert.equal((html.match(/<div\b/g) || []).length, (html.match(/<\/div>/g) || []).length);

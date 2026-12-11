@@ -124,6 +124,13 @@ const DISTRICT_CENTROIDS = [
   { value: 'Hóc Môn', lat: 10.886, lng: 106.592 },
 ];
 
+const DISTRICT_CENTROID_MAP = new Map(DISTRICT_CENTROIDS.map((c) => [c.value, { lat: c.lat, lng: c.lng }]));
+
+/** Return approximate lat/lng center for a supported TP.HCM district, or null. */
+export function getDistrictCentroid(district) {
+  return DISTRICT_CENTROID_MAP.get(String(district || '').trim()) || null;
+}
+
 function stripVietnameseDiacritics(str) {
   return String(str || '')
     .normalize('NFD')

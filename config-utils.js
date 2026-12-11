@@ -1,4 +1,5 @@
 import {
+  getDistrictCentroid,
   matchDistrictFromText,
   resolveDistrictFromGeocode,
   VALID_DISTRICT_VALUES,
@@ -635,6 +636,138 @@ export function formatTopbarNotifSummary(notif, senderName = '') {
     icon: '💬',
     kind: 'comment',
   };
+}
+
+/** Haversine distance in kilometers between two lat/lng coordinates. */
+export function calcDistanceKm(lat1, lng1, lat2, lng2) {
+  if (
+    !Number.isFinite(lat1) ||
+    !Number.isFinite(lng1) ||
+    !Number.isFinite(lat2) ||
+    !Number.isFinite(lng2)
+  ) {
+    return null;
+  }
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return 6371 * c;
+}
+
+/** Format a friendly Vietnamese distance badge label. */
+export function formatDistanceLabel(distanceKm, { approx = false } = {}) {
+  if (!Number.isFinite(distanceKm) || distanceKm < 0) return '';
+  const prefix = approx ? '~' : '';
+  if (distanceKm < 1) {
+    const meters = Math.max(50, Math.round((distanceKm * 1000) / 50) * 50);
+    return `Cách bạn ${prefix}${meters} m`;
+  }
+  const km = distanceKm < 10 ? distanceKm.toFixed(1) : String(Math.round(distanceKm));
+  return `Cách bạn ${prefix}${km} km`;
+}
+
+/** Rank spots for "Hôm nay ăn gì?" prioritizing closest spots to userCoords (GPS pin or district centroid fallback). */
+export function rankSpotsForEatToday(spots, userCoords = null) {
+  const list = Array.isArray(spots) ? spots.filter((s) => s && s.id) : [];
+  const hasUser =
+    userCoords && Number.isFinite(Number(userCoords.lat)) && Number.isFinite(Number(userCoords.lng));
+  const uLat = hasUser ? Number(userCoords.lat) : null;
+  const uLng = hasUser ? Number(userCoords.lng) : null;
+
+  const enriched = list.map((spot) => {
+    let distanceKm = null;
+    let approx = false;
+
+    if (hasUser) {
+      if (spot.lat != null && spot.lng != null && Number.isFinite(Number(spot.lat)) && Number.isFinite(Number(spot.lng))) {
+        distanceKm = calcDistanceKm(uLat, uLng, Number(spot.lat), Number(spot.lng));
+        approx = false;
+      } else {
+        const center = getDistrictCentroid(spot.district);
+        if (center) {
+          distanceKm = calcDistanceKm(uLat, uLng, center.lat, center.lng);
+          approx = true;
+        }
+      }
+    }
+
+    return {
+      spot,
+      distanceKm,
+      approx,
+      distanceLabel: distanceKm != null ? formatDistanceLabel(distanceKm, { approx }) : '',
+    };
+  });
+
+  enriched.sort((a, b) => {
+    if (a.distanceKm != null && b.distanceKm != null) {
+      if (Math.abs(a.distanceKm - b.distanceKm) > 0.05) {
+        return a.distanceKm - b.distanceKm;
+      }
+    } else if (a.distanceKm != null) {
+      return -1;
+    } else if (b.distanceKm != null) {
+      return 1;
+    }
+    return (b.spot.createdAtMs || 0) - (a.spot.createdAtMs || 0);
+  });
+
+  return enriched;
+}
+
+/** Build newest photo slides across spots and comment photo attachments for the Story Viewer. */
+export function buildLatestPhotoStories(spots, comments = [], { maxItems = 20 } = {}) {
+  const spotById = new Map();
+  const slides = [];
+
+  for (const spot of Array.isArray(spots) ? spots : []) {
+    if (!spot?.id) continue;
+    spotById.set(spot.id, spot);
+    const photos = getSpotPhotos(spot);
+    photos.forEach((photoUrl, idx) => {
+      slides.push({
+        id: `spot-${spot.id}-${idx}`,
+        spotId: spot.id,
+        spot,
+        photoUrl,
+        createdAtMs: (spot.createdAtMs || 0) - idx,
+        isCommentPhoto: false,
+        caption: spot.note || '',
+        author: spot.author || 'Ẩn danh',
+        authorPin: spot.authorPin || '',
+        ownerUid: spot.ownerUid || '',
+        authorAvatar: spot.authorAvatar || '',
+      });
+    });
+  }
+
+  for (const comment of Array.isArray(comments) ? comments : []) {
+    if (!comment?.spotId || typeof comment?.photoData !== 'string' || !comment.photoData.startsWith('data:image/')) {
+      continue;
+    }
+    const parentSpot = spotById.get(comment.spotId);
+    if (!parentSpot) continue;
+    slides.push({
+      id: `comment-${comment.id || Math.random()}`,
+      spotId: parentSpot.id,
+      spot: parentSpot,
+      photoUrl: comment.photoData,
+      createdAtMs: comment.createdAtMs || 0,
+      isCommentPhoto: true,
+      caption: comment.text && comment.text !== '📷' ? comment.text : '',
+      author: comment.author || 'Bạn ẩn danh',
+      authorPin: comment.authorPin || '',
+      ownerUid: comment.ownerUid || '',
+      authorAvatar: comment.authorAvatar || '',
+    });
+  }
+
+  slides.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  return slides.slice(0, Math.max(1, Number(maxItems) || 20));
 }
 
 function normalizeSuggestionKey(text) {

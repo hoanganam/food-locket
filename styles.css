@@ -134,13 +134,13 @@ body {
   height: 28px;
 }
 
-/* Horizontal Oval Story / District Strip */
+/* Horizontal Facebook-Style Rounded Rectangle Story Strip */
 .story-strip {
   display: flex;
-  align-items: flex-start;
-  gap: 11px;
+  align-items: stretch;
+  gap: 9px;
   overflow-x: auto;
-  padding: 4px 18px 16px;
+  padding: 2px 18px 16px;
   scrollbar-width: none;
 }
 
@@ -148,102 +148,172 @@ body {
   display: none;
 }
 
-.story-item {
+.story-card {
+  position: relative;
   flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  background: transparent;
+  width: 98px;
+  height: 148px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(17, 17, 19, 0.08);
+  background: var(--surface);
   padding: 0;
   cursor: pointer;
-  color: var(--text);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  box-shadow: 0 4px 14px rgba(17, 17, 19, 0.06);
+  transition: transform 0.14s ease, box-shadow 0.15s ease;
 }
 
-.story-oval {
-  position: relative;
-  width: 72px;
-  height: 92px;
-  border-radius: 999px;
-  background: var(--surface);
-  overflow: visible;
-  transition: transform 0.14s ease;
-}
-
-.story-item:active .story-oval {
+.story-card:active {
   transform: scale(0.95);
 }
 
-.story-oval-clip {
-  width: 100%;
-  height: 100%;
-  border-radius: 999px;
-  overflow: hidden;
-  background: linear-gradient(145deg, #ececf0, #dfdfe6);
-  display: grid;
-  place-items: center;
-  border: 2px solid transparent;
-  transition: border-color 0.15s ease;
+.story-card.active {
+  box-shadow: 0 0 0 2.5px var(--ink), 0 6px 18px rgba(17, 17, 19, 0.16);
 }
 
-.story-item.active .story-oval-clip {
-  border-color: var(--ink);
-}
-
-.story-oval-img {
+.story-card-bg {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
 
-.story-oval-add {
-  background: #f3f3f6;
-  color: var(--ink);
-  border: 1.5px dashed rgba(17, 17, 19, 0.22);
+.story-card-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(10, 10, 14, 0.78) 0%,
+    rgba(10, 10, 14, 0.24) 48%,
+    rgba(10, 10, 14, 0.08) 100%
+  );
+  pointer-events: none;
 }
 
-.story-badge {
+.story-card-eat {
+  background: linear-gradient(155deg, #ff7a59 0%, #ff4d6d 56%, #1f1b24 100%);
+}
+
+.story-card-eat .story-card-scrim {
+  background: linear-gradient(
+    to top,
+    rgba(20, 12, 18, 0.84) 0%,
+    rgba(255, 77, 109, 0.36) 54%,
+    rgba(255, 122, 89, 0.28) 100%
+  );
+}
+
+.story-card-latest {
+  background: linear-gradient(155deg, #2563eb 0%, #111113 100%);
+}
+
+.story-card-pill {
   position: absolute;
-  left: 50%;
-  bottom: -4px;
-  transform: translateX(-50%);
-  min-width: 34px;
-  height: 34px;
-  padding: 0 6px;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
   border-radius: 999px;
+  background: rgba(17, 17, 19, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.story-card-pill.eat {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.story-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #34d399;
+  display: inline-block;
+}
+
+.story-card-title {
+  position: relative;
+  z-index: 2;
+  padding: 9px 9px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.24;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Facebook-style Create Story Card ("Chụp mới") */
+.story-card-create {
   background: #ffffff;
-  color: var(--ink);
-  border: 2.5px solid #ffffff;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14);
+  justify-content: space-between;
+}
+
+.story-create-top {
+  position: relative;
+  width: 100%;
+  height: 98px;
+  background: linear-gradient(145deg, #f3f3f7, #e8e8ee);
   display: grid;
   place-items: center;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
+  overflow: hidden;
+  color: var(--ink);
 }
 
-.story-badge.dark {
+.story-create-top img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.story-create-plus {
+  position: absolute;
+  left: 50%;
+  top: 83px;
+  transform: translateX(-50%);
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
   background: var(--ink);
   color: #ffffff;
+  border: 3px solid #ffffff;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1;
+  z-index: 3;
+  box-shadow: 0 3px 10px rgba(17, 17, 19, 0.18);
 }
 
-.story-label {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--muted-2);
-  max-width: 76px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  margin-top: 2px;
-}
-
-.story-item.active .story-label {
-  color: var(--ink);
+.story-create-bottom {
+  height: 50px;
+  background: #ffffff;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 6px 9px;
+  font-size: 12px;
   font-weight: 700;
+  color: var(--ink);
+  text-align: center;
 }
 
 /* Active filter pill bar */
@@ -996,7 +1066,7 @@ body {
   border-radius: 999px;
   font-size: 13.5px;
   font-weight: 700;
-  z-index: 60;
+  z-index: 80;
   max-width: calc(100% - 32px);
   text-align: center;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
@@ -1806,8 +1876,359 @@ body {
   display: grid;
   place-items: center;
   padding: 20px;
-  z-index: 70;
+  z-index: 75;
   cursor: zoom-out;
+}
+
+#commentsModal {
+  z-index: 62;
+}
+
+#pinModal {
+  z-index: 66;
+}
+
+/* Eat Today Nearby Recommender Sheet */
+.eat-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  min-height: 26px;
+}
+
+.eat-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.eat-status-pill.near {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+@keyframes eatCardPop {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.96) translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.eat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: eatCardPop 0.24s ease both;
+}
+
+.eat-photo-wrap {
+  position: relative;
+}
+
+.eat-photo-wrap .post-photo-frame {
+  aspect-ratio: 1 / 0.82;
+}
+
+.eat-distance-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 3;
+  background: rgba(17, 17, 19, 0.76);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.eat-spot-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+
+.eat-spot-meta {
+  margin: -4px 0 0;
+  font-size: 13px;
+  color: var(--muted-2);
+  line-height: 1.4;
+}
+
+.eat-actions-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.eat-action-chip {
+  flex: 1;
+  min-width: 90px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.eat-action-chip svg {
+  width: 17px;
+  height: 17px;
+}
+
+.eat-action-chip.liked {
+  background: #fff1f2;
+  color: var(--heart);
+}
+
+.eat-action-chip.liked svg {
+  fill: var(--heart);
+  stroke: var(--heart);
+}
+
+.eat-next-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.eat-counter {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Fullscreen Facebook-Style Story Viewer */
+.story-viewer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: #0a0a0d;
+  z-index: 55;
+  display: flex;
+  justify-content: center;
+}
+
+.story-viewer-shell {
+  width: 100%;
+  max-width: 440px;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: calc(10px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));
+  gap: 10px;
+  color: #ffffff;
+}
+
+.story-progress-bars {
+  display: flex;
+  gap: 4px;
+}
+
+.story-progress-seg {
+  flex: 1;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+}
+
+.story-progress-seg.filled {
+  background: #ffffff;
+}
+
+.story-viewer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 2px 0;
+}
+
+.story-viewer-author {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.story-viewer-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+}
+
+.story-viewer-meta {
+  min-width: 0;
+}
+
+.story-viewer-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.story-viewer-sub {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.story-viewer-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.story-viewer-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: 24px;
+  overflow: hidden;
+  background: #141418;
+  display: grid;
+  place-items: center;
+}
+
+.story-viewer-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.story-tap-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  z-index: 2;
+}
+
+.story-tap-zone.prev {
+  left: 0;
+  width: 35%;
+}
+
+.story-tap-zone.next {
+  right: 0;
+  width: 65%;
+}
+
+.story-viewer-caption {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 3;
+  background: rgba(14, 14, 18, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #ffffff;
+  border-radius: 16px;
+  padding: 10px 13px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.story-viewer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.story-action-pill {
+  flex: 1;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 11px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.story-action-pill:active {
+  transform: scale(0.96);
+}
+
+.story-action-pill svg {
+  width: 17px;
+  height: 17px;
+}
+
+.story-action-pill.liked {
+  background: rgba(255, 59, 92, 0.24);
+  border-color: rgba(255, 59, 92, 0.6);
+  color: #ff8aa0;
+}
+
+.story-action-pill.liked svg {
+  fill: #ff3b5c;
+  stroke: #ff3b5c;
 }
 
 .lightbox-img {

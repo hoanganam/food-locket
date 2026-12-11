@@ -11,10 +11,10 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#ffffff" />
     <title>Food Locket — Quán ngon theo quận</title>
-    <link rel="manifest" href="./manifest.json?v=17" />
-    <link id="appFavicon" rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=17" />
-    <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=17" />
-    <link rel="stylesheet" href="./styles.css?v=17" />
+    <link rel="manifest" href="./manifest.json?v=18" />
+    <link id="appFavicon" rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=18" />
+    <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=18" />
+    <link rel="stylesheet" href="./styles.css?v=18" />
   </head>
   <body>
     <main class="app">
@@ -431,11 +431,70 @@
       </div>
     </div>
 
+    <!-- EAT TODAY NEARBY RECOMMENDER SHEET -->
+    <div id="eatTodayModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-sheet">
+        <div class="sheet-handle"></div>
+        <div class="modal-head">
+          <div class="modal-title">Hôm nay ăn gì?</div>
+          <button id="closeEatTodayBtn" class="close-btn" type="button">✕</button>
+        </div>
+        <div id="eatTodayStatus" class="eat-status-row"></div>
+        <div id="eatTodayBody"></div>
+      </div>
+    </div>
+
+    <!-- LATEST PHOTOS STORY VIEWER -->
+    <div id="storyViewerModal" class="story-viewer-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="story-viewer-shell">
+        <div id="storyProgressBars" class="story-progress-bars"></div>
+        <div class="story-viewer-head">
+          <div class="story-viewer-author">
+            <div id="storyViewerAvatar" class="story-viewer-avatar"></div>
+            <div class="story-viewer-meta">
+              <div id="storyViewerTitle" class="story-viewer-title"></div>
+              <div id="storyViewerSub" class="story-viewer-sub"></div>
+            </div>
+          </div>
+          <button id="closeStoryViewerBtn" class="story-viewer-close" type="button" aria-label="Đóng">✕</button>
+        </div>
+
+        <div id="storyViewerStage" class="story-viewer-stage">
+          <img id="storyViewerImg" class="story-viewer-img" alt="Bản tin ảnh mới nhất" />
+          <button id="storyPrevZone" class="story-tap-zone prev" type="button" aria-label="Ảnh trước"></button>
+          <button id="storyNextZone" class="story-tap-zone next" type="button" aria-label="Ảnh tiếp theo"></button>
+          <div id="storyViewerCaption" class="story-viewer-caption hidden"></div>
+        </div>
+
+        <div class="story-viewer-actions">
+          <button id="storyLikeBtn" class="story-action-pill" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+            </svg>
+            <span id="storyLikeLabel">Thích</span>
+          </button>
+          <button id="storyCommentBtn" class="story-action-pill" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+            </svg>
+            <span id="storyCommentLabel">Bình luận</span>
+          </button>
+          <a id="storyMapBtn" class="story-action-pill" href="#" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+              <circle cx="12" cy="10" r="3" />
+            </svg>
+            <span>Maps</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
     <!-- PHOTO LIGHTBOX -->
     <div id="photoLightbox" class="lightbox-backdrop hidden" role="dialog" aria-modal="true">
       <img id="lightboxImg" class="lightbox-img" alt="Xem ảnh lớn" />
     </div>
 
-    <script type="module" src="./app.js?v=17"></script>
+    <script type="module" src="./app.js?v=18"></script>
   </body>
 </html>

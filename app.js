@@ -1,5 +1,6 @@
 import {
   buildGoogleMapsUrl,
+  buildLatestPhotoStories,
   buildNotificationPayloads,
   buildPinCredentials,
   canDeleteComment,
@@ -15,15 +16,16 @@ import {
   isValidFirebaseConfig,
   MAX_PHOTOS_PER_SPOT,
   normalizePin,
+  rankSpotsForEatToday,
   sanitizeAvatarData,
   tokenizeCommentMentions,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=17';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=17';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=17';
+} from './config-utils.js?v=18';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=18';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=18';
 
-const DEFAULT_APP_ICON_URL = './icon-180.png?v=17';
+const DEFAULT_APP_ICON_URL = './icon-180.png?v=18';
 const TOPBAR_NOTIF_ROTATE_MS = 700;
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
@@ -98,6 +100,12 @@ const state = {
   commentPhotoData: '',
   commentMentions: new Map(),
   activeMention: null,
+  userCoords: null,
+  eatTodayLoadingGps: false,
+  eatTodayItems: [],
+  eatTodayIdx: 0,
+  storySlides: [],
+  storyIdx: 0,
   coords: null,
   photos: [],
   activePhotoIdx: 0,
@@ -212,6 +220,26 @@ const el = {
   closeDetailBtn: document.getElementById('closeDetailBtn'),
   detailTitle: document.getElementById('detailTitle'),
   detailContent: document.getElementById('detailContent'),
+  eatTodayModal: document.getElementById('eatTodayModal'),
+  closeEatTodayBtn: document.getElementById('closeEatTodayBtn'),
+  eatTodayStatus: document.getElementById('eatTodayStatus'),
+  eatTodayBody: document.getElementById('eatTodayBody'),
+  storyViewerModal: document.getElementById('storyViewerModal'),
+  storyProgressBars: document.getElementById('storyProgressBars'),
+  storyViewerAvatar: document.getElementById('storyViewerAvatar'),
+  storyViewerTitle: document.getElementById('storyViewerTitle'),
+  storyViewerSub: document.getElementById('storyViewerSub'),
+  closeStoryViewerBtn: document.getElementById('closeStoryViewerBtn'),
+  storyViewerStage: document.getElementById('storyViewerStage'),
+  storyViewerImg: document.getElementById('storyViewerImg'),
+  storyPrevZone: document.getElementById('storyPrevZone'),
+  storyNextZone: document.getElementById('storyNextZone'),
+  storyViewerCaption: document.getElementById('storyViewerCaption'),
+  storyLikeBtn: document.getElementById('storyLikeBtn'),
+  storyLikeLabel: document.getElementById('storyLikeLabel'),
+  storyCommentBtn: document.getElementById('storyCommentBtn'),
+  storyCommentLabel: document.getElementById('storyCommentLabel'),
+  storyMapBtn: document.getElementById('storyMapBtn'),
   photoLightbox: document.getElementById('photoLightbox'),
   lightboxImg: document.getElementById('lightboxImg'),
 };
@@ -537,41 +565,112 @@ function setDistrictFilter(district) {
   }
 }
 
+function toggleSpotLike(spot) {
+  if (!spot?.id) return false;
+  const willLike = !state.likedIds.has(spot.id);
+  if (willLike) state.likedIds.add(spot.id);
+  else state.likedIds.delete(spot.id);
+  saveLikedIds();
+  sendLikeNotification(spot, willLike);
+  renderAll();
+  return willLike;
+}
+
 function renderStoryStrip() {
   el.storyStrip.replaceChildren();
 
+  // 1. Facebook-style Create Story Card ("Chụp mới")
   const addBtn = document.createElement('button');
   addBtn.type = 'button';
-  addBtn.className = 'story-item';
+  addBtn.className = 'story-card story-card-create';
   addBtn.addEventListener('click', openCaptureModal);
 
-  const addOval = document.createElement('div');
-  addOval.className = 'story-oval';
+  const createTop = document.createElement('div');
+  createTop.className = 'story-create-top';
+  const myAvatar = getAuthorAvatar();
+  if (myAvatar) {
+    const img = document.createElement('img');
+    img.src = myAvatar;
+    img.alt = 'Chụp mới';
+    createTop.appendChild(img);
+  } else {
+    createTop.innerHTML =
+      '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+  }
 
-  const addClip = document.createElement('div');
-  addClip.className = 'story-oval-clip story-oval-add';
-  addClip.innerHTML =
-    '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+  const plus = document.createElement('span');
+  plus.className = 'story-create-plus';
+  plus.textContent = '+';
 
-  const addBadge = document.createElement('span');
-  addBadge.className = 'story-badge dark';
-  addBadge.textContent = '+';
+  const createBottom = document.createElement('div');
+  createBottom.className = 'story-create-bottom';
+  createBottom.textContent = 'Chụp mới';
 
-  addOval.appendChild(addClip);
-  addOval.appendChild(addBadge);
-
-  const addLabel = document.createElement('span');
-  addLabel.className = 'story-label';
-  addLabel.textContent = 'Chụp mới';
-
-  addBtn.appendChild(addOval);
-  addBtn.appendChild(addLabel);
+  addBtn.appendChild(createTop);
+  addBtn.appendChild(plus);
+  addBtn.appendChild(createBottom);
   el.storyStrip.appendChild(addBtn);
 
+  // 2. "Hôm nay ăn gì?" Nearby Recommender Card
+  const eatBtn = document.createElement('button');
+  eatBtn.type = 'button';
+  eatBtn.className = 'story-card story-card-eat';
+  eatBtn.addEventListener('click', openEatTodayModal);
+
+  const featuredEat = rankSpotsForEatToday(state.spots, state.userCoords)[0]?.spot;
+  const featuredEatPhoto = featuredEat ? getSpotPhotos(featuredEat)[0] : '';
+  if (featuredEatPhoto) {
+    const bg = document.createElement('img');
+    bg.className = 'story-card-bg';
+    bg.src = featuredEatPhoto;
+    bg.alt = 'Hôm nay ăn gì?';
+    bg.loading = 'lazy';
+    eatBtn.appendChild(bg);
+  }
+  const eatScrim = document.createElement('span');
+  eatScrim.className = 'story-card-scrim';
+  const eatPill = document.createElement('span');
+  eatPill.className = 'story-card-pill eat';
+  eatPill.textContent = '🎲 Gần bạn';
+  const eatTitle = document.createElement('span');
+  eatTitle.className = 'story-card-title';
+  eatTitle.textContent = 'Hôm nay ăn gì?';
+  eatBtn.appendChild(eatScrim);
+  eatBtn.appendChild(eatPill);
+  eatBtn.appendChild(eatTitle);
+  el.storyStrip.appendChild(eatBtn);
+
+  // 3. "Bản tin mới" Latest Photos Story Viewer Card
+  const latestSlides = buildLatestPhotoStories(state.spots, state.comments, { maxItems: 1 });
+  const latestBtn = document.createElement('button');
+  latestBtn.type = 'button';
+  latestBtn.className = 'story-card story-card-latest';
+  latestBtn.addEventListener('click', openStoryViewerModal);
+
+  if (latestSlides[0]?.photoUrl) {
+    const bg = document.createElement('img');
+    bg.className = 'story-card-bg';
+    bg.src = latestSlides[0].photoUrl;
+    bg.alt = 'Bản tin hình mới nhất';
+    bg.loading = 'lazy';
+    latestBtn.appendChild(bg);
+  }
+  const latestScrim = document.createElement('span');
+  latestScrim.className = 'story-card-scrim';
+  const latestPill = document.createElement('span');
+  latestPill.className = 'story-card-pill';
+  latestPill.innerHTML = '<span class="story-live-dot"></span><span>Mới</span>';
+  const latestTitle = document.createElement('span');
+  latestTitle.className = 'story-card-title';
+  latestTitle.textContent = 'Bản tin mới nhất';
+  latestBtn.appendChild(latestScrim);
+  latestBtn.appendChild(latestPill);
+  latestBtn.appendChild(latestTitle);
+  el.storyStrip.appendChild(latestBtn);
+
+  // 4. District Story Cards (clean FB rectangles, NO number badges)
   const latestByDistrict = new Map();
-  const countByDistrict = new Map();
   for (const spot of state.spots) {
-    countByDistrict.set(spot.district, (countByDistrict.get(spot.district) || 0) + 1);
     if (!latestByDistrict.has(spot.district)) {
       latestByDistrict.set(spot.district, spot);
     }
@@ -583,38 +682,293 @@ function renderStoryStrip() {
 
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `story-item ${state.districtFilter === d.value ? 'active' : ''}`;
+    btn.className = `story-card ${state.districtFilter === d.value ? 'active' : ''}`;
     btn.addEventListener('click', () => setDistrictFilter(d.value));
 
-    const oval = document.createElement('div');
-    oval.className = 'story-oval';
-
-    const clip = document.createElement('div');
-    clip.className = 'story-oval-clip';
-
-    if (sample.photoData && sample.photoData.startsWith('data:image/')) {
+    const cover = getSpotPhotos(sample)[0];
+    if (cover) {
       const img = document.createElement('img');
-      img.className = 'story-oval-img';
-      img.src = sample.photoData;
+      img.className = 'story-card-bg';
+      img.src = cover;
       img.alt = d.value;
-      clip.appendChild(img);
+      img.loading = 'lazy';
+      btn.appendChild(img);
     }
 
-    const badge = document.createElement('span');
-    badge.className = `story-badge ${state.districtFilter === d.value ? 'dark' : ''}`;
-    badge.textContent = String(countByDistrict.get(d.value) || 1);
+    const scrim = document.createElement('span');
+    scrim.className = 'story-card-scrim';
 
-    oval.appendChild(clip);
-    oval.appendChild(badge);
+    const title = document.createElement('span');
+    title.className = 'story-card-title';
+    title.textContent = d.label;
 
-    const label = document.createElement('span');
-    label.className = 'story-label';
-    label.textContent = SHORT_DISTRICT[d.value] || d.label;
-
-    btn.appendChild(oval);
-    btn.appendChild(label);
+    btn.appendChild(scrim);
+    btn.appendChild(title);
     el.storyStrip.appendChild(btn);
   }
+}
+
+function requestUserLocationForEatToday() {
+  if (!navigator.geolocation) {
+    state.eatTodayLoadingGps = false;
+    state.eatTodayItems = rankSpotsForEatToday(state.spots, null);
+    renderEatTodayModal();
+    return;
+  }
+  state.eatTodayLoadingGps = true;
+  renderEatTodayModal();
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      state.userCoords = {
+        lat: Number(pos.coords.latitude.toFixed(6)),
+        lng: Number(pos.coords.longitude.toFixed(6)),
+      };
+      state.eatTodayLoadingGps = false;
+      state.eatTodayItems = rankSpotsForEatToday(state.spots, state.userCoords);
+      state.eatTodayIdx = 0;
+      renderEatTodayModal();
+      renderStoryStrip();
+    },
+    () => {
+      state.eatTodayLoadingGps = false;
+      state.eatTodayItems = rankSpotsForEatToday(state.spots, state.userCoords);
+      renderEatTodayModal();
+    },
+    { enableHighAccuracy: false, timeout: 4500, maximumAge: 300000 }
+  );
+}
+
+function openEatTodayModal() {
+  state.eatTodayItems = rankSpotsForEatToday(state.spots, state.userCoords);
+  state.eatTodayIdx = 0;
+  el.eatTodayModal.classList.remove('hidden');
+  renderEatTodayModal();
+  if (!state.userCoords && state.spots.length > 0) {
+    requestUserLocationForEatToday();
+  }
+}
+
+function renderEatTodayModal() {
+  if (el.eatTodayModal.classList.contains('hidden')) return;
+  state.eatTodayItems = rankSpotsForEatToday(state.spots, state.userCoords);
+
+  el.eatTodayStatus.replaceChildren();
+  if (state.eatTodayLoadingGps) {
+    const loading = document.createElement('span');
+    loading.className = 'eat-status-pill';
+    loading.innerHTML = '<span class="spinner" style="width:13px;height:13px;border-width:2px"></span><span>Đang tải tìm quán gần bạn...</span>';
+    el.eatTodayStatus.appendChild(loading);
+  } else if (state.userCoords) {
+    const pill = document.createElement('span');
+    pill.className = 'eat-status-pill near';
+    pill.textContent = '📍 Ưu tiên quán gần bạn nhất';
+    el.eatTodayStatus.appendChild(pill);
+  } else {
+    const pill = document.createElement('span');
+    pill.className = 'eat-status-pill';
+    pill.textContent = '✨ Gợi ý quán ngon trong nhóm';
+    el.eatTodayStatus.appendChild(pill);
+    if (navigator.geolocation) {
+      const gpsBtn = document.createElement('button');
+      gpsBtn.type = 'button';
+      gpsBtn.className = 'subtle-btn';
+      gpsBtn.textContent = '📍 Tìm gần tôi';
+      gpsBtn.addEventListener('click', requestUserLocationForEatToday);
+      el.eatTodayStatus.appendChild(gpsBtn);
+    }
+  }
+
+  el.eatTodayBody.replaceChildren();
+  if (state.isLoadingSpots) {
+    el.eatTodayBody.appendChild(createLoadingBox('Đang tải danh sách quán...'));
+    return;
+  }
+  if (!state.eatTodayItems.length) {
+    const empty = document.createElement('div');
+    empty.className = 'comment-empty';
+    empty.textContent = 'Chưa có quán nào trong nhóm. Chụp quán đầu tiên ngay nhé!';
+    el.eatTodayBody.appendChild(empty);
+    return;
+  }
+
+  state.eatTodayIdx = state.eatTodayIdx % state.eatTodayItems.length;
+  const current = state.eatTodayItems[state.eatTodayIdx];
+  const { spot, distanceLabel } = current;
+  const { name: spotAuthorName } = resolveAuthorInfo(spot);
+
+  const card = document.createElement('div');
+  card.className = 'eat-card';
+
+  const photoWrap = document.createElement('div');
+  photoWrap.className = 'eat-photo-wrap';
+  const { frameEl, dotsEl } = buildPhotoGallery(spot);
+  if (distanceLabel) {
+    const distBadge = document.createElement('span');
+    distBadge.className = 'eat-distance-badge';
+    distBadge.textContent = `📍 ${distanceLabel}`;
+    frameEl.appendChild(distBadge);
+  }
+  photoWrap.appendChild(frameEl);
+  card.appendChild(photoWrap);
+  if (dotsEl) card.appendChild(dotsEl);
+
+  const title = document.createElement('h3');
+  title.className = 'eat-spot-name';
+  title.textContent = spot.name;
+  card.appendChild(title);
+
+  const meta = document.createElement('p');
+  meta.className = 'eat-spot-meta';
+  meta.textContent = [
+    spot.district,
+    spot.address,
+    spotAuthorName && spotAuthorName !== 'Ẩn danh' ? `bởi ${spotAuthorName}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  card.appendChild(meta);
+
+  if (spot.note) {
+    const note = document.createElement('p');
+    note.className = 'detail-note';
+    note.style.margin = '0';
+    note.textContent = `“${spot.note}”`;
+    card.appendChild(note);
+  }
+
+  // Interactive Like, Comment, Maps buttons
+  const actionsBar = document.createElement('div');
+  actionsBar.className = 'eat-actions-bar';
+
+  const isLiked = state.likedIds.has(spot.id);
+  const likeCount = countSpotLikes(spot.id);
+  const likeBtn = document.createElement('button');
+  likeBtn.type = 'button';
+  likeBtn.className = `eat-action-chip ${isLiked ? 'liked' : ''}`;
+  likeBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg><span>${likeCount > 0 ? `Thích (${likeCount})` : 'Thích'}</span>`;
+  likeBtn.addEventListener('click', () => toggleSpotLike(spot));
+
+  const commentCount = (state.commentsBySpot.get(spot.id) || []).length;
+  const commentBtn = document.createElement('button');
+  commentBtn.type = 'button';
+  commentBtn.className = 'eat-action-chip';
+  commentBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>${commentCount > 0 ? `Bình luận (${commentCount})` : 'Bình luận'}</span>`;
+  commentBtn.addEventListener('click', () => openCommentsModal(spot));
+
+  const mapBtn = document.createElement('a');
+  mapBtn.className = 'eat-action-chip';
+  mapBtn.href = buildGoogleMapsUrl(spot);
+  mapBtn.target = '_blank';
+  mapBtn.rel = 'noopener noreferrer';
+  mapBtn.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span>Maps</span>';
+
+  actionsBar.appendChild(likeBtn);
+  actionsBar.appendChild(commentBtn);
+  actionsBar.appendChild(mapBtn);
+  card.appendChild(actionsBar);
+
+  if (state.eatTodayItems.length > 1) {
+    const nextRow = document.createElement('div');
+    nextRow.className = 'eat-next-row';
+
+    const nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = 'submit-pill';
+    nextBtn.style.marginTop = '0';
+    nextBtn.textContent = `🎲 Gợi ý quán khác (${state.eatTodayIdx + 1}/${state.eatTodayItems.length})`;
+    nextBtn.addEventListener('click', () => {
+      state.eatTodayIdx = (state.eatTodayIdx + 1) % state.eatTodayItems.length;
+      renderEatTodayModal();
+    });
+
+    nextRow.appendChild(nextBtn);
+    card.appendChild(nextRow);
+  }
+
+  el.eatTodayBody.appendChild(card);
+}
+
+function openStoryViewerModal() {
+  state.storySlides = buildLatestPhotoStories(state.spots, state.comments, { maxItems: 20 });
+  if (!state.storySlides.length) {
+    showToast('Chưa có ảnh mới nào, bạn chụp ảnh đầu tiên nhé!');
+    return;
+  }
+  state.storyIdx = 0;
+  el.storyViewerModal.classList.remove('hidden');
+  renderStoryViewer();
+}
+
+function closeStoryViewerModal() {
+  el.storyViewerModal.classList.add('hidden');
+}
+
+function stepStoryViewer(delta) {
+  if (!state.storySlides.length) return;
+  const next = state.storyIdx + delta;
+  if (next < 0) {
+    state.storyIdx = 0;
+    renderStoryViewer();
+    return;
+  }
+  if (next >= state.storySlides.length) {
+    closeStoryViewerModal();
+    return;
+  }
+  state.storyIdx = next;
+  renderStoryViewer();
+}
+
+function renderStoryViewer() {
+  if (el.storyViewerModal.classList.contains('hidden')) return;
+  state.storySlides = buildLatestPhotoStories(state.spots, state.comments, { maxItems: 20 });
+  if (!state.storySlides.length) {
+    closeStoryViewerModal();
+    return;
+  }
+  state.storyIdx = Math.max(0, Math.min(state.storySlides.length - 1, state.storyIdx));
+  const slide = state.storySlides[state.storyIdx];
+  const spot = slide.spot;
+  const { name: whoName, avatar: whoAvatar } = resolveAuthorInfo(slide);
+
+  el.storyProgressBars.replaceChildren();
+  for (let i = 0; i < state.storySlides.length; i += 1) {
+    const seg = document.createElement('span');
+    seg.className = `story-progress-seg ${i <= state.storyIdx ? 'filled' : ''}`;
+    el.storyProgressBars.appendChild(seg);
+  }
+
+  renderAvatarBox(el.storyViewerAvatar, whoAvatar, whoName || spot.name);
+  el.storyViewerTitle.textContent = spot.name;
+  el.storyViewerSub.textContent = [
+    slide.isCommentPhoto ? `Ảnh bình luận · ${whoName}` : whoName,
+    spot.district,
+    formatRelativeTime(slide.createdAtMs),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  el.storyViewerImg.src = slide.photoUrl;
+  el.storyViewerImg.alt = spot.name;
+
+  if (slide.caption) {
+    el.storyViewerCaption.textContent = slide.isCommentPhoto
+      ? `${whoName}: ${slide.caption}`
+      : `“${slide.caption}”`;
+    el.storyViewerCaption.classList.remove('hidden');
+  } else {
+    el.storyViewerCaption.classList.add('hidden');
+  }
+
+  const isLiked = state.likedIds.has(spot.id);
+  const likeCount = countSpotLikes(spot.id);
+  el.storyLikeBtn.classList.toggle('liked', isLiked);
+  el.storyLikeLabel.textContent = likeCount > 0 ? `Thích (${likeCount})` : 'Thích';
+
+  const commentCount = (state.commentsBySpot.get(spot.id) || []).length;
+  el.storyCommentLabel.textContent = commentCount > 0 ? `Bình luận (${commentCount})` : 'Bình luận';
+  el.storyMapBtn.href = buildGoogleMapsUrl(spot);
 }
 
 function renderActiveFilterBar() {
@@ -1644,14 +1998,7 @@ function buildPostCard(spot) {
     likeSpan.textContent = String(likeCount);
     likeBtn.appendChild(likeSpan);
   }
-  likeBtn.addEventListener('click', () => {
-    const willLike = !state.likedIds.has(spot.id);
-    if (willLike) state.likedIds.add(spot.id);
-    else state.likedIds.delete(spot.id);
-    saveLikedIds();
-    sendLikeNotification(spot, willLike);
-    renderFeed();
-  });
+  likeBtn.addEventListener('click', () => toggleSpotLike(spot));
 
   const commentBtn = document.createElement('button');
   commentBtn.type = 'button';
@@ -1924,6 +2271,12 @@ function renderAll() {
   }
   if (!el.notifModal.classList.contains('hidden')) {
     renderNotifModal();
+  }
+  if (!el.eatTodayModal.classList.contains('hidden')) {
+    renderEatTodayModal();
+  }
+  if (!el.storyViewerModal.classList.contains('hidden')) {
+    renderStoryViewer();
   }
   updateNotifBadge();
 }
@@ -3370,6 +3723,52 @@ function wireEvents() {
   el.closeDetailBtn.addEventListener('click', () => el.detailModal.classList.add('hidden'));
   el.detailModal.addEventListener('click', (e) => {
     if (e.target === el.detailModal) el.detailModal.classList.add('hidden');
+  });
+
+  // Eat Today Nearby Recommender Sheet
+  el.closeEatTodayBtn.addEventListener('click', () => el.eatTodayModal.classList.add('hidden'));
+  el.eatTodayModal.addEventListener('click', (e) => {
+    if (e.target === el.eatTodayModal) el.eatTodayModal.classList.add('hidden');
+  });
+
+  // Latest Photos Story Viewer
+  el.closeStoryViewerBtn.addEventListener('click', closeStoryViewerModal);
+  el.storyPrevZone.addEventListener('click', () => stepStoryViewer(-1));
+  el.storyNextZone.addEventListener('click', () => stepStoryViewer(1));
+  el.storyLikeBtn.addEventListener('click', () => {
+    const slide = state.storySlides[state.storyIdx];
+    if (slide?.spot) toggleSpotLike(slide.spot);
+  });
+  el.storyCommentBtn.addEventListener('click', () => {
+    const slide = state.storySlides[state.storyIdx];
+    if (slide?.spot) openCommentsModal(slide.spot);
+  });
+
+  let storyTouchStartX = 0;
+  el.storyViewerStage.addEventListener(
+    'touchstart',
+    (e) => {
+      storyTouchStartX = e.touches?.[0]?.clientX || 0;
+    },
+    { passive: true }
+  );
+  el.storyViewerStage.addEventListener(
+    'touchend',
+    (e) => {
+      const endX = e.changedTouches?.[0]?.clientX || 0;
+      const dx = endX - storyTouchStartX;
+      if (Math.abs(dx) > 45) {
+        stepStoryViewer(dx < 0 ? 1 : -1);
+      }
+    },
+    { passive: true }
+  );
+  document.addEventListener('keydown', (e) => {
+    if (el.storyViewerModal.classList.contains('hidden')) return;
+    if (!el.commentsModal.classList.contains('hidden')) return;
+    if (e.key === 'ArrowRight') stepStoryViewer(1);
+    else if (e.key === 'ArrowLeft') stepStoryViewer(-1);
+    else if (e.key === 'Escape') closeStoryViewerModal();
   });
 
   // Spot Form Submit
