@@ -25,6 +25,7 @@ import {
   normalizePin,
   parseFirebaseConfigInput,
   rankSpotsForEatToday,
+  resolvePhotoFrameAspect,
   sanitizeAvatarData,
   tokenizeCommentMentions,
   validateCommentInput,
@@ -485,6 +486,14 @@ test('buildLatestPhotoStories merges latest post photos and comment photos newes
   assert.equal(stories[0].isCommentPhoto, true);
   assert.equal(stories[0].spot.name, 'Hadilao');
   assert.equal(stories[1].isCommentPhoto, false);
+
+  // Adaptive photo frame aspect ratios: 4/5 portrait, 5/4 landscape, 1/1 square
+  assert.equal(resolvePhotoFrameAspect(900, 1200), '4 / 5');
+  assert.equal(resolvePhotoFrameAspect(1080, 1920), '4 / 5');
+  assert.equal(resolvePhotoFrameAspect(1600, 1200), '5 / 4');
+  assert.equal(resolvePhotoFrameAspect(1920, 1080), '5 / 4');
+  assert.equal(resolvePhotoFrameAspect(1000, 1000), '1 / 1');
+  assert.equal(resolvePhotoFrameAspect(0, 0), '1 / 1');
 });
 
 test('formatPhotonSuggestion and dedupePlaceSuggestions normalize places and auto-resolve TP.HCM districts', () => {

@@ -17,15 +17,16 @@ import {
   MAX_PHOTOS_PER_SPOT,
   normalizePin,
   rankSpotsForEatToday,
+  resolvePhotoFrameAspect,
   sanitizeAvatarData,
   tokenizeCommentMentions,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=20';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=20';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=20';
+} from './config-utils.js?v=21';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=21';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=21';
 
-const DEFAULT_APP_ICON_URL = './icon-180.png?v=20';
+const DEFAULT_APP_ICON_URL = './icon-180.png?v=21';
 const TOPBAR_NOTIF_ROTATE_MS = 700;
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
@@ -1708,6 +1709,16 @@ function renderCommentsModal() {
   el.commentsList.scrollTop = el.commentsList.scrollHeight;
 }
 
+function applyAdaptiveAspect(frame, img) {
+  const sync = () => {
+    if (img.naturalWidth && img.naturalHeight) {
+      frame.style.aspectRatio = resolvePhotoFrameAspect(img.naturalWidth, img.naturalHeight);
+    }
+  };
+  img.addEventListener('load', sync);
+  if (img.complete && img.naturalWidth) sync();
+}
+
 function buildPhotoGallery(spot) {
   const photos = getSpotPhotos(spot);
   const frame = document.createElement('div');
@@ -1717,6 +1728,7 @@ function buildPhotoGallery(spot) {
     if (photos[0]) {
       const img = document.createElement('img');
       img.className = 'post-photo';
+      applyAdaptiveAspect(frame, img);
       img.src = photos[0];
       img.alt = spot.name;
       img.loading = 'lazy';
@@ -1732,6 +1744,7 @@ function buildPhotoGallery(spot) {
   const mainImg = document.createElement('img');
   mainImg.className = 'post-photo bereal-main';
   mainImg.loading = 'lazy';
+  applyAdaptiveAspect(frame, mainImg);
   mainImg.addEventListener('click', () => openPhotoLightbox(photos[mainIdx]));
 
   const pipRow = document.createElement('div');

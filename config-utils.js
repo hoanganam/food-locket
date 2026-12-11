@@ -770,6 +770,19 @@ export function buildLatestPhotoStories(spots, comments = [], { maxItems = 20 } 
   return slides.slice(0, Math.max(1, Number(maxItems) || 20));
 }
 
+/** Pick clean adaptive frame aspect ratio (4/5 portrait, 5/4 landscape, or 1/1 square) from image dimensions. */
+export function resolvePhotoFrameAspect(width, height) {
+  const w = Number(width);
+  const h = Number(height);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    return '1 / 1';
+  }
+  const ratio = w / h;
+  if (ratio < 0.92) return '4 / 5';
+  if (ratio > 1.08) return '5 / 4';
+  return '1 / 1';
+}
+
 function normalizeSuggestionKey(text) {
   return String(text || '')
     .toLowerCase()
