@@ -25,11 +25,11 @@ import {
   tokenizeCommentMentions,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=22';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=22';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=22';
+} from './config-utils.js?v=23';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=23';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=23';
 
-const DEFAULT_APP_ICON_URL = './icon-180.png?v=22';
+const DEFAULT_APP_ICON_URL = './icon-180.png?v=23';
 const TOPBAR_NOTIF_ROTATE_MS = 700;
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
@@ -325,11 +325,16 @@ function showToast(message, variant = 'default', durationMs = 2800) {
     el.toast.appendChild(check);
   }
   const text = document.createElement('span');
+  text.className = 'toast-text';
   text.textContent = message;
   el.toast.appendChild(text);
   el.toast.classList.remove('hidden');
+  document.body.classList.add('toast-open');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.toast.classList.add('hidden'), durationMs);
+  toastTimer = setTimeout(() => {
+    el.toast.classList.add('hidden');
+    document.body.classList.remove('toast-open');
+  }, durationMs);
 }
 
 function createLoadingBox(label = 'Đang tải...') {
