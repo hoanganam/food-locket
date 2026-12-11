@@ -570,6 +570,84 @@ body {
   height: 100%;
   object-fit: cover;
   display: block;
+  cursor: zoom-in;
+}
+
+@keyframes berealMainSwap {
+  0% {
+    opacity: 0.72;
+    transform: scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes berealPipPop {
+  0% {
+    transform: scale(0.84);
+  }
+  65% {
+    transform: scale(1.05);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.bereal-main.swapping {
+  animation: berealMainSwap 0.24s ease both;
+}
+
+.bereal-pip-row {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.bereal-pip-card {
+  position: relative;
+  padding: 0;
+  border: 2.5px solid #ffffff;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #141418;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.14s ease;
+}
+
+.bereal-pip-card:active {
+  transform: scale(0.92);
+}
+
+.bereal-pip-card.pop {
+  animation: berealPipPop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.bereal-pip-row.single .bereal-pip-card {
+  width: 88px;
+  height: 114px;
+}
+
+.bereal-pip-row.multi .bereal-pip-card {
+  width: 60px;
+  height: 78px;
+  border-radius: 13px;
+  border-width: 2px;
+}
+
+.bereal-pip-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .photo-carousel {
@@ -1944,8 +2022,8 @@ body {
 .eat-distance-badge {
   position: absolute;
   top: 12px;
-  left: 12px;
-  z-index: 3;
+  right: 12px;
+  z-index: 4;
   background: rgba(17, 17, 19, 0.76);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);

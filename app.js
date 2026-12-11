@@ -21,11 +21,11 @@ import {
   tokenizeCommentMentions,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=19';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=19';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=19';
+} from './config-utils.js?v=20';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=20';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=20';
 
-const DEFAULT_APP_ICON_URL = './icon-180.png?v=19';
+const DEFAULT_APP_ICON_URL = './icon-180.png?v=20';
 const TOPBAR_NOTIF_ROTATE_MS = 700;
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
@@ -1720,64 +1720,59 @@ function buildPhotoGallery(spot) {
       img.src = photos[0];
       img.alt = spot.name;
       img.loading = 'lazy';
+      img.addEventListener('click', () => openPhotoLightbox(photos[0]));
       frame.appendChild(img);
     }
     return { frameEl: frame, dotsEl: null };
   }
 
-  const carousel = document.createElement('div');
-  carousel.className = 'photo-carousel';
+  // BeReal-style photo-in-photo layout for 2, 3, or 4 photos (tap any mini card to swap!)
+  let mainIdx = 0;
 
-  const dotsWrap = document.createElement('div');
-  dotsWrap.className = 'carousel-dots';
-  const dotButtons = [];
+  const mainImg = document.createElement('img');
+  mainImg.className = 'post-photo bereal-main';
+  mainImg.loading = 'lazy';
+  mainImg.addEventListener('click', () => openPhotoLightbox(photos[mainIdx]));
 
-  const counter = document.createElement('span');
-  counter.className = 'carousel-counter';
-  counter.textContent = `1 / ${photos.length}`;
+  const pipRow = document.createElement('div');
+  pipRow.className = `bereal-pip-row ${photos.length === 2 ? 'single' : 'multi'}`;
 
-  const setActiveSlide = (idx) => {
-    const safeIdx = Math.max(0, Math.min(photos.length - 1, idx));
-    counter.textContent = `${safeIdx + 1} / ${photos.length}`;
-    dotButtons.forEach((btn, i) => btn.classList.toggle('active', i === safeIdx));
+  const renderBereal = (animate = false) => {
+    mainImg.src = photos[mainIdx];
+    mainImg.alt = `${spot.name} (${mainIdx + 1})`;
+    if (animate) {
+      mainImg.classList.remove('swapping');
+      void mainImg.offsetWidth;
+      mainImg.classList.add('swapping');
+    }
+
+    pipRow.replaceChildren();
+    photos.forEach((src, i) => {
+      if (i === mainIdx) return;
+      const pipBtn = document.createElement('button');
+      pipBtn.type = 'button';
+      pipBtn.className = `bereal-pip-card ${animate ? 'pop' : ''}`;
+      pipBtn.setAttribute('aria-label', `Chuyển sang ảnh ${i + 1}`);
+
+      const pipImg = document.createElement('img');
+      pipImg.src = src;
+      pipImg.alt = `${spot.name} (${i + 1})`;
+      pipImg.loading = 'lazy';
+      pipBtn.appendChild(pipImg);
+
+      pipBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        mainIdx = i;
+        renderBereal(true);
+      });
+      pipRow.appendChild(pipBtn);
+    });
   };
 
-  photos.forEach((src, i) => {
-    const slide = document.createElement('div');
-    slide.className = 'photo-slide';
-    const img = document.createElement('img');
-    img.className = 'post-photo';
-    img.src = src;
-    img.alt = `${spot.name} (${i + 1})`;
-    img.loading = 'lazy';
-    slide.appendChild(img);
-    carousel.appendChild(slide);
-
-    const dot = document.createElement('button');
-    dot.type = 'button';
-    dot.className = `carousel-dot ${i === 0 ? 'active' : ''}`;
-    dot.setAttribute('aria-label', `Ảnh ${i + 1}`);
-    dot.addEventListener('click', () => {
-      carousel.scrollTo({ left: carousel.clientWidth * i, behavior: 'smooth' });
-      setActiveSlide(i);
-    });
-    dotButtons.push(dot);
-    dotsWrap.appendChild(dot);
-  });
-
-  carousel.addEventListener(
-    'scroll',
-    () => {
-      if (!carousel.clientWidth) return;
-      const idx = Math.round(carousel.scrollLeft / carousel.clientWidth);
-      setActiveSlide(idx);
-    },
-    { passive: true }
-  );
-
-  frame.appendChild(carousel);
-  frame.appendChild(counter);
-  return { frameEl: frame, dotsEl: dotsWrap };
+  frame.appendChild(mainImg);
+  frame.appendChild(pipRow);
+  renderBereal(false);
+  return { frameEl: frame, dotsEl: null };
 }
 
 function openSpotActions(spot) {
