@@ -1,4 +1,4 @@
-import { VALID_DISTRICT_VALUES } from './districts.js';
+import { matchDistrictFromText, VALID_DISTRICT_VALUES } from './districts.js';
 
 const CONFIG_KEYS = [
   'apiKey',
@@ -82,7 +82,7 @@ export function decodeConfigHash(token) {
 }
 
 /** Validate a Food Locket spot payload before writing to Firestore. */
-export function validateSpotInput({ name, address, district, photoData, author }) {
+export function validateSpotInput({ name, address, district, photoData, author, lat, lng }) {
   const cleanName = String(name || '').trim().slice(0, 120);
   const cleanAddress = String(address || '').trim().slice(0, 240);
   const cleanDistrict = String(district || '').trim();
@@ -105,15 +105,73 @@ export function validateSpotInput({ name, address, district, photoData, author }
     return { error: 'Bạn chọn Quận của quán nhé.' };
   }
 
-  return {
-    data: {
-      name: cleanName,
-      address: cleanAddress,
-      district: cleanDistrict,
-      author: cleanAuthor,
-      photoData: cleanPhoto,
-    },
+  const data = {
+    name: cleanName,
+    address: cleanAddress,
+    district: cleanDistrict,
+    author: cleanAuthor,
+    photoData: cleanPhoto,
   };
+
+  if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+    data.lat = Number(lat.toFixed(6));
+    data.lng = Number(lng.toFixed(6));
+  }
+
+  return { data };
+}
+
+/** Build a reliable Google Maps URL prioritizing exact GPS coordinates or direct Maps links. */
+export function buildGoogleMapsUrl(spot) {
+  const lat = Number(spot?.lat);
+  const lng = Number(spot?.lng);
+  if (
+    spot?.lat != null &&
+    spot?.lng != null &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lng) <= 180
+  ) {
+    return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  }
+
+  const address = String(spot?.address || '').trim();
+  const directUrlMatch = address.match(
+    /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.com\/maps|maps\.google\.com)\S*/i
+  );
+  if (directUrlMatch) {
+    return directUrlMatch[0];
+  }
+
+  const district = String(spot?.district || '').trim();
+  const addressLower = address.toLowerCase();
+  const addressDistrict = matchDistrictFromText(address);
+  const hasRuralUnit = /(?:^|[\s,])(?:ấp|xã|huyện|thị trấn)\s/i.test(address);
+  const isUrbanDistrict = /^quận\s/i.test(district);
+
+  const parts = [];
+  if (address) parts.push(address);
+
+  // Append district only when it won't contradict an address already naming a rural commune or another district
+  const shouldIncludeDistrict =
+    district &&
+    district !== 'Khu vực khác' &&
+    !addressLower.includes(district.toLowerCase()) &&
+    (!addressDistrict || addressDistrict === district) &&
+    !(hasRuralUnit && isUrbanDistrict);
+
+  if (shouldIncludeDistrict) {
+    parts.push(district);
+  }
+
+  const hasCity = /hồ chí minh|ho chi minh|tp\.?\s*hcm|sài gòn|saigon/i.test(addressLower);
+  if (district !== 'Khu vực khác' && !hasCity) {
+    parts.push('TP. Hồ Chí Minh');
+  }
+
+  const queryText = parts.join(', ') || String(spot?.name || '').trim();
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(queryText)}`;
 }
 
 /** Determine whether the current device/session can edit or delete a spot. */

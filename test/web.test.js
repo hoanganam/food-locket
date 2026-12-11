@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  buildGoogleMapsUrl,
   canManageSpot,
   decodeConfigHash,
   encodeConfigHash,
@@ -12,12 +13,62 @@ import {
 } from '../config-utils.js';
 import { matchDistrictFromText } from '../districts.js';
 
-test('matchDistrictFromText matches TP.HCM district names from GPS reverse geocoding', () => {
+test('matchDistrictFromText matches TP.HCM urban and suburban district names from GPS reverse geocoding', () => {
   assert.equal(matchDistrictFromText('Phường 7, Gò Vấp, Thành phố Hồ Chí Minh'), 'Gò Vấp');
   assert.equal(matchDistrictFromText('Ben Nghe Ward, District 1, Ho Chi Minh City'), 'Quận 1');
   assert.equal(matchDistrictFromText('Thành phố Thủ Đức'), 'TP. Thủ Đức');
+  assert.equal(matchDistrictFromText('Xã Nhơn Đức, Huyện Nhà Bè, TP.HCM'), 'Nhà Bè');
+  assert.equal(matchDistrictFromText('Huyện Bình Chánh'), 'Bình Chánh');
   assert.equal(matchDistrictFromText('Quận 10, HCM'), 'Quận 10');
   assert.equal(matchDistrictFromText('Đà Lạt, Lâm Đồng'), '');
+});
+
+test('buildGoogleMapsUrl prioritizes exact GPS coordinates, direct Maps links, and clean street queries', () => {
+  // 1. Exact GPS coordinates
+  assert.equal(
+    buildGoogleMapsUrl({
+      name: 'Test',
+      address: 'Hẻm 1991/8 Lê Văn Lương',
+      district: 'Nhà Bè',
+      lat: 10.671234,
+      lng: 106.704321,
+    }),
+    'https://www.google.com/maps/search/?api=1&query=10.671234,106.704321'
+  );
+
+  // 2. Direct Google Maps URL pasted in address
+  assert.equal(
+    buildGoogleMapsUrl({
+      name: 'Quán phở',
+      address: 'https://maps.app.goo.gl/abc123XYZ',
+      district: 'Quận 1',
+    }),
+    'https://maps.app.goo.gl/abc123XYZ'
+  );
+
+  // 3. Normal street address (excludes arbitrary spot name so Maps finds the address)
+  assert.equal(
+    decodeURIComponent(
+      buildGoogleMapsUrl({
+        name: 'Quán ngon xỉu',
+        address: '123 Nguyễn Trãi, P. Bến Thành',
+        district: 'Quận 1',
+      })
+    ),
+    'https://www.google.com/maps/search/?api=1&query=123 Nguyễn Trãi, P. Bến Thành, Quận 1, TP. Hồ Chí Minh'
+  );
+
+  // 4. Rural address should not be broken by a conflicting urban Quận tag
+  assert.equal(
+    decodeURIComponent(
+      buildGoogleMapsUrl({
+        name: 'Test',
+        address: 'Hẻm 1991/8 Lê Văn Lương, Ấp Nhơn Hòa',
+        district: 'Quận 1',
+      })
+    ),
+    'https://www.google.com/maps/search/?api=1&query=Hẻm 1991/8 Lê Văn Lương, Ấp Nhơn Hòa, TP. Hồ Chí Minh'
+  );
 });
 
 test('parseFirebaseConfigInput parses both Firebase Console JS snippets and JSON', () => {

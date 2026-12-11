@@ -16,6 +16,9 @@ export const DISTRICTS = [
   { value: 'Tân Phú', label: 'Tân Phú' },
   { value: 'Bình Tân', label: 'Bình Tân' },
   { value: 'TP. Thủ Đức', label: 'Thủ Đức' },
+  { value: 'Nhà Bè', label: 'Nhà Bè' },
+  { value: 'Bình Chánh', label: 'Bình Chánh' },
+  { value: 'Hóc Môn', label: 'Hóc Môn' },
   { value: 'Khu vực khác', label: 'Khác' },
 ];
 
@@ -23,6 +26,9 @@ export const VALID_DISTRICT_VALUES = new Set(DISTRICTS.map((d) => d.value));
 
 const DISTRICT_MATCHERS = [
   { pattern: /thủ đức|thu duc/i, value: 'TP. Thủ Đức' },
+  { pattern: /nhà bè|nha be/i, value: 'Nhà Bè' },
+  { pattern: /bình chánh|binh chanh/i, value: 'Bình Chánh' },
+  { pattern: /hóc môn|hoc mon/i, value: 'Hóc Môn' },
   { pattern: /bình thạnh|binh thanh/i, value: 'Bình Thạnh' },
   { pattern: /phú nhuận|phu nhuan/i, value: 'Phú Nhuận' },
   { pattern: /gò vấp|go vap/i, value: 'Gò Vấp' },

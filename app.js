@@ -1,4 +1,5 @@
 import {
+  buildGoogleMapsUrl,
   canManageSpot,
   decodeConfigHash,
   encodeConfigHash,
@@ -33,6 +34,9 @@ const SHORT_DISTRICT = {
   'Tân Phú': 'T.Phú',
   'Bình Tân': 'B.Tân',
   'TP. Thủ Đức': 'Thủ Đức',
+  'Nhà Bè': 'Nhà Bè',
+  'Bình Chánh': 'B.Chánh',
+  'Hóc Môn': 'Hóc Môn',
   'Khu vực khác': 'Khác',
 };
 
@@ -53,6 +57,7 @@ const state = {
   searchQuery: '',
   selectedDistrict: '',
   editingSpotId: null,
+  coords: null,
   photoData: '',
   isSubmitting: false,
   likedIds: loadLikedIds(),
@@ -93,6 +98,8 @@ const el = {
   nameInput: document.getElementById('nameInput'),
   addressInput: document.getElementById('addressInput'),
   locateBtn: document.getElementById('locateBtn'),
+  gpsPinBadge: document.getElementById('gpsPinBadge'),
+  clearGpsBtn: document.getElementById('clearGpsBtn'),
   districtChips: document.getElementById('districtChips'),
   selectedDistrictText: document.getElementById('selectedDistrictText'),
   submitBtn: document.getElementById('submitBtn'),
@@ -181,11 +188,6 @@ function getShareUrl() {
     return `${baseUrl}#cfg=${encodeConfigHash(state.activeConfig)}`;
   }
   return baseUrl;
-}
-
-function buildGoogleMapsUrl(spot) {
-  const q = encodeURIComponent(`${spot.name} ${spot.address} ${spot.district}`.trim());
-  return `https://www.google.com/maps/search/?api=1&query=${q}`;
 }
 
 function formatRelativeTime(ms) {
@@ -713,6 +715,11 @@ function setFormDistrict(value) {
   }
 }
 
+function setCoords(coords) {
+  state.coords = coords;
+  el.gpsPinBadge.classList.toggle('hidden', !coords);
+}
+
 function openCaptureModal() {
   if (state.editingSpotId) {
     resetCaptureForm();
@@ -733,6 +740,9 @@ function openEditModal(spot) {
   el.nameInput.value = spot.name || '';
   el.addressInput.value = spot.address || '';
   setFormDistrict(spot.district || '');
+  setCoords(
+    spot.lat != null && spot.lng != null ? { lat: spot.lat, lng: spot.lng } : null
+  );
 
   state.photoData = spot.photoData || '';
   if (state.photoData) {
@@ -756,6 +766,7 @@ function openEditModal(spot) {
 function resetCaptureForm() {
   state.editingSpotId = null;
   state.photoData = '';
+  setCoords(null);
   el.cameraInput.value = '';
   el.galleryInput.value = '';
   el.previewImg.src = '';
@@ -851,6 +862,8 @@ async function fillCurrentLocation() {
     });
 
     const { latitude, longitude } = pos.coords;
+    setCoords({ lat: Number(latitude.toFixed(6)), lng: Number(longitude.toFixed(6)) });
+
     const resp = await fetch(
       `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
         latitude
@@ -861,8 +874,9 @@ async function fillCurrentLocation() {
     const addr = geo.address || {};
 
     const street = [addr.house_number, addr.road].filter(Boolean).join(' ');
-    const ward = addr.suburb || addr.quarter || addr.neighbourhood || '';
-    const districtText = addr.city_district || addr.district || addr.county || geo.display_name || '';
+    const ward = addr.suburb || addr.quarter || addr.neighbourhood || addr.village || '';
+    const districtText =
+      addr.city_district || addr.district || addr.county || addr.town || geo.display_name || '';
     const shortAddress = [street, ward].filter(Boolean).join(', ') || geo.display_name || '';
 
     if (shortAddress) el.addressInput.value = shortAddress;
@@ -997,6 +1011,8 @@ async function connectBackend() {
             district: d.district || 'Khu vực khác',
             author: d.author || 'Ẩn danh',
             ownerUid: d.ownerUid || '',
+            lat: typeof d.lat === 'number' ? d.lat : null,
+            lng: typeof d.lng === 'number' ? d.lng : null,
             photoData: d.photoData || '',
             createdAtMs: ts,
           };
@@ -1082,6 +1098,7 @@ function wireEvents() {
   el.cameraInput.addEventListener('change', (e) => handleFileSelected(e.target.files?.[0]));
   el.galleryInput.addEventListener('change', (e) => handleFileSelected(e.target.files?.[0]));
   el.locateBtn.addEventListener('click', fillCurrentLocation);
+  el.clearGpsBtn.addEventListener('click', () => setCoords(null));
 
   // Profile & Settings
   el.closeProfileBtn.addEventListener('click', () => el.profileModal.classList.add('hidden'));
@@ -1157,6 +1174,8 @@ function wireEvents() {
       district: state.selectedDistrict,
       photoData: state.photoData,
       author: getAuthorName(),
+      lat: state.coords?.lat,
+      lng: state.coords?.lng,
     });
 
     if (validated.error) {
@@ -1180,6 +1199,8 @@ function wireEvents() {
           const ref = state.firestoreApi.doc(state.db, 'spots', state.editingSpotId);
           await state.firestoreApi.updateDoc(ref, {
             ...validated.data,
+            lat: validated.data.lat ?? null,
+            lng: validated.data.lng ?? null,
             ownerUid: uid,
           });
         } else {

@@ -163,11 +163,15 @@
                 id="addressInput"
                 class="soft-input"
                 type="text"
-                placeholder="Số nhà, tên đường, phường..."
+                placeholder="Số nhà, tên đường, phường (hoặc dán link Maps)..."
                 maxlength="240"
                 required
               />
               <button id="locateBtn" class="gps-btn" type="button">📍 Vị trí</button>
+            </div>
+            <div id="gpsPinBadge" class="gps-pin-badge hidden">
+              <span id="gpsPinText">📍 Đã ghim toạ độ GPS chính xác</span>
+              <button id="clearGpsBtn" class="gps-clear-btn" type="button">Bỏ ghim</button>
             </div>
           </div>
 
