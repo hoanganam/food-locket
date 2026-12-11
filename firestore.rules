@@ -37,6 +37,38 @@ service cloud.firestore {
         && data.ownerUid.size() <= 128;
     }
 
+    function validProfileData(data) {
+      return data.keys().hasAll(['pin', 'name', 'ownerUid', 'updatedAt'])
+        && data.pin is string
+        && data.pin.matches('^[0-9]{4}$')
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 40
+        && data.ownerUid is string
+        && data.ownerUid.size() > 0
+        && data.ownerUid.size() <= 128
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 25000))
+        && (!('likedIds' in data) || (data.likedIds is list && data.likedIds.size() <= 200));
+    }
+
+    match /profiles/{pin} {
+      allow read: if true;
+
+      allow create: if request.auth != null
+        && pin.matches('^[0-9]{4}$')
+        && request.resource.data.pin == pin
+        && request.resource.data.ownerUid == request.auth.uid
+        && validProfileData(request.resource.data);
+
+      allow update: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.pin == pin
+        && request.resource.data.ownerUid == request.auth.uid
+        && validProfileData(request.resource.data);
+
+      allow delete: if false;
+    }
+
     match /spots/{spotId} {
       allow read: if true;
 

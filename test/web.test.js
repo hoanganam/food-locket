@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   buildGoogleMapsUrl,
+  buildPinCredentials,
   canDeleteComment,
   canManageSpot,
   decodeConfigHash,
@@ -12,6 +13,7 @@ import {
   formatPhotonSuggestion,
   getSpotPhotos,
   isValidFirebaseConfig,
+  normalizePin,
   parseFirebaseConfigInput,
   sanitizeAvatarData,
   validateCommentInput,
@@ -321,7 +323,20 @@ test('formatPhotonSuggestion and dedupePlaceSuggestions normalize places and aut
   assert.equal(deduped[1].name, 'Phở Hòa Pasteur');
 });
 
-test('all static entry files exist, index.html hides technical Firebase UI, and loads module app.js', () => {
+test('normalizePin and buildPinCredentials preserve leading zeros and reject invalid PINs', () => {
+  assert.equal(normalizePin('0007'), '0007');
+  assert.equal(normalizePin('1996'), '1996');
+  assert.equal(normalizePin('123'), '');
+  assert.equal(normalizePin('abcd'), '');
+  assert.deepEqual(buildPinCredentials('0042'), {
+    pin: '0042',
+    email: 'pin0042@foodlocket.app',
+    password: 'fl-pin-0042-account',
+  });
+  assert.equal(buildPinCredentials('12'), null);
+});
+
+test('all static entry files exist, index.html has valid unique structure and hides technical Firebase UI', () => {
   const root = new URL('..', import.meta.url).pathname;
   for (const file of ['index.html', 'app.js', 'styles.css', 'firebase-config.js', 'firestore.rules']) {
     assert.ok(fs.existsSync(path.join(root, file)), `Missing ${file}`);
@@ -330,6 +345,11 @@ test('all static entry files exist, index.html hides technical Firebase UI, and 
   assert.match(html, /type="module" src="\.\/app\.js(?:\?v=\d+)?"/);
   assert.match(html, /capture="environment"/);
   assert.doesNotMatch(html, /firebase|firestore|firebaseConfig/i);
+  assert.equal((html.match(/<head>/g) || []).length, 1);
+  assert.equal((html.match(/id="spotForm"/g) || []).length, 1);
+  assert.equal((html.match(/id="nameInput"/g) || []).length, 1);
+  assert.equal((html.match(/id="addressInput"/g) || []).length, 1);
+  assert.equal((html.match(/id="pinModal"/g) || []).length, 1);
 
   const appJs = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
   assert.match(appJs, /Đang tải/);

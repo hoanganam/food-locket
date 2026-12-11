@@ -344,6 +344,95 @@ body {
   gap: 8px;
 }
 
+.profile-avatar-circle.small {
+  width: 56px;
+  height: 56px;
+  font-size: 20px;
+}
+
+.pin-badge-btn {
+  border: 0;
+  background: var(--surface);
+  color: var(--muted-2);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pin-subtitle {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--muted-2);
+}
+
+.pin-input-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.pin-input {
+  width: 210px;
+  text-align: center;
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: 0.42em;
+  padding: 14px 12px 14px 24px;
+  border-radius: 20px;
+  border: 2px solid transparent;
+  background: var(--surface);
+  color: var(--ink);
+  outline: none;
+  font-family: inherit;
+}
+
+.pin-input:focus {
+  border-color: var(--ink);
+  background: #ffffff;
+}
+
+.pin-account-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border-radius: 18px;
+  margin-bottom: 12px;
+}
+
+.pin-account-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.pin-account-name {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.pin-account-sub {
+  font-size: 12.5px;
+  color: var(--muted-2);
+  margin-top: 2px;
+}
+
+.pin-new-box {
+  margin-top: 6px;
+}
+
+.pin-new-hint {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted-2);
+  margin-bottom: 12px;
+}
+
 .post-meta {
   min-width: 0;
 }

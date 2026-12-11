@@ -35,6 +35,23 @@ export function getSpotPhotos(spot) {
   return raw.slice(0, MAX_PHOTOS_PER_SPOT);
 }
 
+/** Normalize and validate a 4-digit account PIN string (preserving leading zeros). */
+export function normalizePin(raw) {
+  const digits = String(raw || '').replace(/\D/g, '').slice(0, 4);
+  return /^\d{4}$/.test(digits) ? digits : '';
+}
+
+/** Build deterministic internal auth credentials for a 4-digit PIN account. */
+export function buildPinCredentials(rawPin) {
+  const pin = normalizePin(rawPin);
+  if (!pin) return null;
+  return {
+    pin,
+    email: `pin${pin}@foodlocket.app`,
+    password: `fl-pin-${pin}-account`,
+  };
+}
+
 /** Validate an optional profile avatar data URL (small square image). */
 export function sanitizeAvatarData(avatarData) {
   const clean = String(avatarData || '').trim();
@@ -122,6 +139,7 @@ export function validateSpotInput({
   photoData,
   photos,
   author,
+  authorPin,
   authorAvatar,
   lat,
   lng,
@@ -130,6 +148,7 @@ export function validateSpotInput({
   const cleanAddress = String(address || '').trim().slice(0, 240);
   const cleanDistrict = String(district || '').trim();
   const cleanAuthor = String(author || '').trim().slice(0, 40) || 'Ẩn danh';
+  const cleanPin = normalizePin(authorPin);
   const cleanAvatar = sanitizeAvatarData(authorAvatar);
 
   const rawPhotos = Array.isArray(photos)
@@ -175,6 +194,10 @@ export function validateSpotInput({
 
   if (cleanAvatar) {
     data.authorAvatar = cleanAvatar;
+  }
+
+  if (cleanPin) {
+    data.authorPin = cleanPin;
   }
 
   if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
@@ -247,10 +270,11 @@ export function canManageSpot(spot, { isLive, currentUid }) {
 }
 
 /** Validate a comment payload before writing to Firestore. */
-export function validateCommentInput({ spotId, text, author, authorAvatar }) {
+export function validateCommentInput({ spotId, text, author, authorPin, authorAvatar }) {
   const cleanSpotId = String(spotId || '').trim().slice(0, 128);
   const cleanText = String(text || '').trim().slice(0, 300);
   const cleanAuthor = String(author || '').trim().slice(0, 40) || 'Bạn ẩn danh';
+  const cleanPin = normalizePin(authorPin);
   const cleanAvatar = sanitizeAvatarData(authorAvatar);
 
   if (!cleanSpotId) {
@@ -268,6 +292,10 @@ export function validateCommentInput({ spotId, text, author, authorAvatar }) {
 
   if (cleanAvatar) {
     data.authorAvatar = cleanAvatar;
+  }
+
+  if (cleanPin) {
+    data.authorPin = cleanPin;
   }
 
   return { data };

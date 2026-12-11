@@ -1,5 +1,6 @@
 import {
   buildGoogleMapsUrl,
+  buildPinCredentials,
   canDeleteComment,
   canManageSpot,
   dedupePlaceSuggestions,
@@ -7,15 +8,18 @@ import {
   getSpotPhotos,
   isValidFirebaseConfig,
   MAX_PHOTOS_PER_SPOT,
+  normalizePin,
   sanitizeAvatarData,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=7';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=7';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=7';
+} from './config-utils.js?v=8';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=8';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=8';
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';
+const STORAGE_DEMO_PROFILES_KEY = 'food_locket_demo_profiles_v1';
+const STORAGE_PIN_KEY = 'food_locket_pin_v1';
 const STORAGE_AUTHOR_KEY = 'food_locket_author_v1';
 const STORAGE_AVATAR_KEY = 'food_locket_avatar_v1';
 const STORAGE_LIKES_KEY = 'food_locket_likes_v1';
@@ -53,7 +57,14 @@ const state = {
   authUnsubscribe: null,
   spotsUnsubscribe: null,
   commentsUnsubscribe: null,
+  profilesUnsubscribe: null,
   currentUid: '',
+  accountPin: normalizePin(localStorage.getItem(STORAGE_PIN_KEY) || ''),
+  pinRevealed: false,
+  pendingAction: null,
+  pinDraft: { pin: '', exists: false, existingProfile: null, newAvatar: '' },
+  profilesByPin: new Map(),
+  profilesByUid: new Map(),
   isLoadingSpots: true,
   isLoadingComments: true,
   spots: [],
@@ -98,6 +109,7 @@ const el = {
   cameraInput: document.getElementById('cameraInput'),
   galleryInput: document.getElementById('galleryInput'),
   avatarInput: document.getElementById('avatarInput'),
+  pinAvatarInput: document.getElementById('pinAvatarInput'),
   captureModal: document.getElementById('captureModal'),
   captureModalTitle: document.getElementById('captureModalTitle'),
   closeCaptureBtn: document.getElementById('closeCaptureBtn'),
@@ -124,9 +136,24 @@ const el = {
   closeCommentsBtn: document.getElementById('closeCommentsBtn'),
   commentsList: document.getElementById('commentsList'),
   commentForm: document.getElementById('commentForm'),
-  commentAuthorInput: document.getElementById('commentAuthorInput'),
   commentTextInput: document.getElementById('commentTextInput'),
   commentSendBtn: document.getElementById('commentSendBtn'),
+  pinModal: document.getElementById('pinModal'),
+  closePinBtn: document.getElementById('closePinBtn'),
+  pinInput: document.getElementById('pinInput'),
+  pinLoadingRow: document.getElementById('pinLoadingRow'),
+  pinExistingBox: document.getElementById('pinExistingBox'),
+  pinExistingAvatar: document.getElementById('pinExistingAvatar'),
+  pinExistingName: document.getElementById('pinExistingName'),
+  pinExistingSub: document.getElementById('pinExistingSub'),
+  pinNewBox: document.getElementById('pinNewBox'),
+  pinNewAvatarBtn: document.getElementById('pinNewAvatarBtn'),
+  pinNewAvatarInitial: document.getElementById('pinNewAvatarInitial'),
+  pinNewAvatarImg: document.getElementById('pinNewAvatarImg'),
+  pinNewAvatarTextBtn: document.getElementById('pinNewAvatarTextBtn'),
+  pinNewNameInput: document.getElementById('pinNewNameInput'),
+  pinConfirmBtn: document.getElementById('pinConfirmBtn'),
+  pinError: document.getElementById('pinError'),
   profileModal: document.getElementById('profileModal'),
   closeProfileBtn: document.getElementById('closeProfileBtn'),
   profileAvatarPreviewBtn: document.getElementById('profileAvatarPreviewBtn'),
@@ -134,10 +161,14 @@ const el = {
   profileAvatarImg: document.getElementById('profileAvatarImg'),
   changeAvatarBtn: document.getElementById('changeAvatarBtn'),
   removeAvatarBtn: document.getElementById('removeAvatarBtn'),
+  profilePinPill: document.getElementById('profilePinPill'),
   authorInput: document.getElementById('authorInput'),
+  saveProfileNameBtn: document.getElementById('saveProfileNameBtn'),
   copyLinkMenuBtn: document.getElementById('copyLinkMenuBtn'),
   toggleSavedFilterBtn: document.getElementById('toggleSavedFilterBtn'),
   savedFilterLabel: document.getElementById('savedFilterLabel'),
+  switchAccountBtn: document.getElementById('switchAccountBtn'),
+  switchAccountLabel: document.getElementById('switchAccountLabel'),
   detailModal: document.getElementById('detailModal'),
   closeDetailBtn: document.getElementById('closeDetailBtn'),
   detailTitle: document.getElementById('detailTitle'),
@@ -196,10 +227,38 @@ function loadLikedIds() {
 
 function saveLikedIds() {
   localStorage.setItem(STORAGE_LIKES_KEY, JSON.stringify([...state.likedIds]));
+  syncCurrentProfileToServer();
+}
+
+function getAccountPin() {
+  return state.accountPin;
+}
+
+function setAccountPin(rawPin) {
+  const clean = normalizePin(rawPin);
+  state.accountPin = clean;
+  if (clean) localStorage.setItem(STORAGE_PIN_KEY, clean);
+  else localStorage.removeItem(STORAGE_PIN_KEY);
+  state.pinRevealed = false;
+  updateProfilePinUi();
+}
+
+function updateProfilePinUi() {
+  if (state.accountPin) {
+    el.profilePinPill.classList.remove('hidden');
+    el.profilePinPill.textContent = state.pinRevealed
+      ? `Mã đăng nhập: ${state.accountPin} (bấm để ẩn)`
+      : 'Mã đăng nhập: •••• (bấm để xem)';
+    el.switchAccountLabel.textContent = 'Đổi sang mã 4 số khác';
+  } else {
+    el.profilePinPill.classList.add('hidden');
+    el.switchAccountLabel.textContent = 'Tạo / Đăng nhập bằng mã 4 số';
+  }
 }
 
 function getAuthorName() {
-  return (localStorage.getItem(STORAGE_AUTHOR_KEY) || '').trim();
+  const liveProfile = state.accountPin ? state.profilesByPin.get(state.accountPin) : null;
+  return (liveProfile?.name || localStorage.getItem(STORAGE_AUTHOR_KEY) || '').trim();
 }
 
 function setAuthorName(val) {
@@ -209,7 +268,8 @@ function setAuthorName(val) {
 }
 
 function getAuthorAvatar() {
-  return sanitizeAvatarData(localStorage.getItem(STORAGE_AVATAR_KEY) || '');
+  const liveProfile = state.accountPin ? state.profilesByPin.get(state.accountPin) : null;
+  return sanitizeAvatarData(liveProfile?.avatar ?? (localStorage.getItem(STORAGE_AVATAR_KEY) || ''));
 }
 
 function setAuthorAvatar(dataUrl) {
@@ -217,6 +277,37 @@ function setAuthorAvatar(dataUrl) {
   if (clean) localStorage.setItem(STORAGE_AVATAR_KEY, clean);
   else localStorage.removeItem(STORAGE_AVATAR_KEY);
   updateAvatarBadge();
+}
+
+function resolveAuthorInfo(item) {
+  const liveProfile =
+    (item?.authorPin && state.profilesByPin.get(item.authorPin)) ||
+    (item?.ownerUid && state.profilesByUid.get(item.ownerUid)) ||
+    null;
+  const isOwn =
+    (state.accountPin && item?.authorPin === state.accountPin) ||
+    (state.currentUid && item?.ownerUid && item.ownerUid === state.currentUid);
+
+  const name =
+    liveProfile?.name || (isOwn ? getAuthorName() : '') || item?.author || 'Ẩn danh';
+  const avatar = sanitizeAvatarData(
+    liveProfile?.avatar || (isOwn ? getAuthorAvatar() : '') || item?.authorAvatar || ''
+  );
+  return { name, avatar };
+}
+
+function renderAvatarBox(container, avatarSrc, fallbackLabel) {
+  container.replaceChildren();
+  const clean = sanitizeAvatarData(avatarSrc);
+  if (clean) {
+    const img = document.createElement('img');
+    img.className = 'avatar-fill';
+    img.src = clean;
+    img.alt = fallbackLabel || 'Avatar';
+    container.appendChild(img);
+  } else {
+    container.textContent = getInitial(fallbackLabel);
+  }
 }
 
 function updateAvatarBadge() {
@@ -244,21 +335,12 @@ function updateAvatarBadge() {
     el.profileAvatarInitial.classList.remove('hidden');
     el.removeAvatarBtn.classList.add('hidden');
   }
+  updateProfilePinUi();
 }
 
-function fillAvatarElement(container, itemAvatar, ownerUid, fallbackLabel) {
-  container.replaceChildren();
-  const isOwn = Boolean(state.currentUid && ownerUid && ownerUid === state.currentUid);
-  const src = sanitizeAvatarData(isOwn ? getAuthorAvatar() || itemAvatar : itemAvatar);
-  if (src) {
-    const img = document.createElement('img');
-    img.className = 'avatar-fill';
-    img.src = src;
-    img.alt = fallbackLabel || 'Avatar';
-    container.appendChild(img);
-  } else {
-    container.textContent = getInitial(fallbackLabel);
-  }
+function fillAvatarElement(container, item, fallbackLabel) {
+  const { name, avatar } = resolveAuthorInfo(item);
+  renderAvatarBox(container, avatar, name || fallbackLabel);
 }
 
 function getShareUrl() {
@@ -423,7 +505,6 @@ async function shareSpot(spot) {
 
 function openCommentsModal(spot) {
   state.activeCommentSpotId = spot.id;
-  el.commentAuthorInput.value = getAuthorName();
   el.commentTextInput.value = '';
   renderCommentsModal();
   el.commentsModal.classList.remove('hidden');
@@ -457,9 +538,10 @@ function renderCommentsModal() {
     const row = document.createElement('div');
     row.className = 'comment-row';
 
+    const { name: commentAuthorName } = resolveAuthorInfo(comment);
     const avatar = document.createElement('div');
     avatar.className = 'comment-avatar';
-    fillAvatarElement(avatar, comment.authorAvatar, comment.ownerUid, comment.author);
+    fillAvatarElement(avatar, comment, commentAuthorName);
 
     const bubble = document.createElement('div');
     bubble.className = 'comment-bubble';
@@ -469,7 +551,7 @@ function renderCommentsModal() {
 
     const author = document.createElement('span');
     author.className = 'comment-author';
-    author.textContent = comment.author || 'Bạn ẩn danh';
+    author.textContent = commentAuthorName || 'Bạn ẩn danh';
 
     const time = document.createElement('span');
     time.className = 'comment-time';
@@ -577,9 +659,10 @@ function openSpotActions(spot) {
   el.detailTitle.textContent = spot.name;
   el.detailContent.replaceChildren();
 
+  const { name: spotAuthorName } = resolveAuthorInfo(spot);
   const sub = document.createElement('p');
   sub.style.cssText = 'margin: 0 0 14px; font-size: 13.5px; color: var(--muted-2); line-height: 1.45;';
-  sub.textContent = `${spot.district} · ${spot.address} · chia sẻ bởi ${spot.author || 'Ẩn danh'}`;
+  sub.textContent = `${spot.district} · ${spot.address} · chia sẻ bởi ${spotAuthorName || 'Ẩn danh'}`;
   el.detailContent.appendChild(sub);
 
   const photos = getSpotPhotos(spot);
@@ -684,9 +767,10 @@ function buildPostCard(spot) {
   const authorWrap = document.createElement('div');
   authorWrap.className = 'post-author-wrap';
 
+  const { name: spotAuthorName } = resolveAuthorInfo(spot);
   const avatar = document.createElement('div');
   avatar.className = 'post-avatar';
-  fillAvatarElement(avatar, spot.authorAvatar, spot.ownerUid, spot.author || spot.name);
+  fillAvatarElement(avatar, spot, spot.name);
 
   const meta = document.createElement('div');
   meta.className = 'post-meta';
@@ -697,7 +781,7 @@ function buildPostCard(spot) {
 
   const sub = document.createElement('p');
   sub.className = 'post-sub';
-  const authorLabel = spot.author && spot.author !== 'Ẩn danh' ? `bởi ${spot.author}` : '';
+  const authorLabel = spotAuthorName && spotAuthorName !== 'Ẩn danh' ? `bởi ${spotAuthorName}` : '';
   sub.textContent = [spot.address, authorLabel, formatRelativeTime(spot.createdAtMs)]
     .filter(Boolean)
     .join(' · ');
@@ -800,7 +884,7 @@ function buildPostCard(spot) {
     line.className = 'comment-preview-line';
     const who = document.createElement('span');
     who.className = 'comment-preview-author';
-    who.textContent = latest.author || 'Bạn ẩn danh';
+    who.textContent = resolveAuthorInfo(latest).name || 'Bạn ẩn danh';
     const body = document.createElement('span');
     body.textContent = latest.text;
     line.appendChild(who);
@@ -887,8 +971,8 @@ function renderDistrictBoard() {
 
   const matching = q
     ? state.spots.filter((s) =>
-        `${s.name} ${s.address} ${s.district} ${s.author}`.toLowerCase().includes(q)
-      )
+      `${s.name} ${s.address} ${s.district} ${s.author}`.toLowerCase().includes(q)
+    )
     : state.spots;
 
   const byDistrict = new Map();
@@ -1089,6 +1173,10 @@ function renderCapturePhotos() {
 }
 
 function openCaptureModal() {
+  if (!state.accountPin) {
+    openPinModal(() => openCaptureModal());
+    return;
+  }
   if (state.editingSpotId) {
     resetCaptureForm();
   }
@@ -1231,6 +1319,7 @@ async function handleAvatarSelected(file) {
     setAuthorAvatar(compressed);
     renderAll();
     showToast('Đã cập nhật ảnh đại diện thành công!', 'success');
+    syncCurrentProfileToServer();
     syncAvatarToOwnSpots(compressed);
   } catch {
     showToast('Không đọc được ảnh đại diện, bạn thử lại nhé');
@@ -1539,8 +1628,65 @@ function saveDemoList(key, items) {
   localStorage.setItem(key, JSON.stringify(items.slice(0, 100)));
 }
 
+async function authenticateWithPin(pin, { createIfMissing = false } = {}) {
+  const creds = buildPinCredentials(pin);
+  if (!creds) throw new Error('Mã phải gồm đúng 4 chữ số.');
+  if (!state.auth || !state.authApi) return 'demo';
+
+  if (state.auth.currentUser?.email === creds.email) {
+    state.currentUid = state.auth.currentUser.uid;
+    return state.currentUid;
+  }
+
+  try {
+    const res = await state.authApi.signInWithEmailAndPassword(
+      state.auth,
+      creds.email,
+      creds.password
+    );
+    state.currentUid = res.user?.uid || '';
+    return state.currentUid;
+  } catch (err) {
+    const code = err?.code || '';
+    if (
+      createIfMissing ||
+      code === 'auth/user-not-found' ||
+      code === 'auth/invalid-credential'
+    ) {
+      try {
+        const created = await state.authApi.createUserWithEmailAndPassword(
+          state.auth,
+          creds.email,
+          creds.password
+        );
+        state.currentUid = created.user?.uid || '';
+        return state.currentUid;
+      } catch (createErr) {
+        if (createErr?.code === 'auth/email-already-in-use') {
+          const retry = await state.authApi.signInWithEmailAndPassword(
+            state.auth,
+            creds.email,
+            creds.password
+          );
+          state.currentUid = retry.user?.uid || '';
+          return state.currentUid;
+        }
+        throw createErr;
+      }
+    }
+    throw err;
+  }
+}
+
 async function ensureSignedIn() {
   if (!state.auth || !state.authApi) return '';
+  if (state.accountPin) {
+    try {
+      return await authenticateWithPin(state.accountPin, { createIfMissing: true });
+    } catch {
+      // fall back to current session
+    }
+  }
   if (state.auth.currentUser?.uid) {
     state.currentUid = state.auth.currentUser.uid;
     return state.currentUid;
@@ -1548,6 +1694,250 @@ async function ensureSignedIn() {
   const cred = await state.authApi.signInAnonymously(state.auth);
   state.currentUid = cred.user?.uid || '';
   return state.currentUid;
+}
+
+async function syncCurrentProfileToServer() {
+  if (!state.accountPin) return;
+  const name = getAuthorName() || `Bạn #${state.accountPin}`;
+  const avatar = getAuthorAvatar();
+  const likedArr = [...state.likedIds].slice(0, 200);
+
+  if (state.db && state.firestoreApi) {
+    try {
+      const uid = await ensureSignedIn();
+      if (!uid) return;
+      const ref = state.firestoreApi.doc(state.db, 'profiles', state.accountPin);
+      await state.firestoreApi.setDoc(
+        ref,
+        {
+          pin: state.accountPin,
+          name,
+          avatar,
+          likedIds: likedArr,
+          ownerUid: uid,
+          updatedAt: state.firestoreApi.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } catch {
+      // Non-blocking profile sync
+    }
+  } else {
+    const demoProfiles = loadDemoList(STORAGE_DEMO_PROFILES_KEY).filter(
+      (p) => p.pin !== state.accountPin
+    );
+    const updated = { pin: state.accountPin, name, avatar, likedIds: likedArr, ownerUid: 'demo' };
+    demoProfiles.push(updated);
+    saveDemoList(STORAGE_DEMO_PROFILES_KEY, demoProfiles);
+    state.profilesByPin.set(state.accountPin, updated);
+    renderAll();
+  }
+}
+
+function applyLoadedProfile(profile) {
+  if (!profile) return;
+  if (profile.name) localStorage.setItem(STORAGE_AUTHOR_KEY, profile.name);
+  if (profile.avatar) localStorage.setItem(STORAGE_AVATAR_KEY, profile.avatar);
+  else localStorage.removeItem(STORAGE_AVATAR_KEY);
+
+  if (Array.isArray(profile.likedIds)) {
+    state.likedIds = new Set(profile.likedIds);
+    localStorage.setItem(STORAGE_LIKES_KEY, JSON.stringify([...state.likedIds]));
+  }
+  updateAvatarBadge();
+}
+
+function resetPinModalUi() {
+  state.pinDraft = { pin: '', exists: false, existingProfile: null, newAvatar: getAuthorAvatar() };
+  el.pinInput.value = '';
+  el.pinLoadingRow.classList.add('hidden');
+  el.pinExistingBox.classList.add('hidden');
+  el.pinNewBox.classList.add('hidden');
+  el.pinConfirmBtn.classList.add('hidden');
+  el.pinError.classList.add('hidden');
+  el.pinNewNameInput.value = getAuthorName();
+  updatePinNewAvatarUi();
+}
+
+function updatePinNewAvatarUi() {
+  const name = el.pinNewNameInput.value.trim() || getAuthorName();
+  const initial = name ? name.charAt(0).toUpperCase() : '?';
+  el.pinNewAvatarInitial.textContent = initial;
+  if (state.pinDraft.newAvatar) {
+    el.pinNewAvatarImg.src = state.pinDraft.newAvatar;
+    el.pinNewAvatarImg.classList.remove('hidden');
+    el.pinNewAvatarInitial.classList.add('hidden');
+  } else {
+    el.pinNewAvatarImg.src = '';
+    el.pinNewAvatarImg.classList.add('hidden');
+    el.pinNewAvatarInitial.classList.remove('hidden');
+  }
+}
+
+function openPinModal(onComplete = null) {
+  state.pendingAction = typeof onComplete === 'function' ? onComplete : null;
+  resetPinModalUi();
+  el.pinModal.classList.remove('hidden');
+  setTimeout(() => el.pinInput.focus(), 120);
+}
+
+async function lookupProfileByPin(pin) {
+  const cached = state.profilesByPin.get(pin);
+  if (cached) return cached;
+  if (state.db && state.firestoreApi) {
+    try {
+      const snap = await state.firestoreApi.getDoc(
+        state.firestoreApi.doc(state.db, 'profiles', pin)
+      );
+      if (snap.exists()) {
+        const d = snap.data();
+        return {
+          pin,
+          name: d.name || `Bạn #${pin}`,
+          avatar: sanitizeAvatarData(d.avatar),
+          likedIds: Array.isArray(d.likedIds) ? d.likedIds : [],
+          ownerUid: d.ownerUid || '',
+        };
+      }
+    } catch {
+      // fall through
+    }
+  } else {
+    const found = loadDemoList(STORAGE_DEMO_PROFILES_KEY).find((p) => p.pin === pin);
+    if (found) return found;
+  }
+  return null;
+}
+
+let pinLookupNonce = 0;
+
+async function handlePinInputChange() {
+  const cleanDigits = el.pinInput.value.replace(/\D/g, '').slice(0, 4);
+  if (el.pinInput.value !== cleanDigits) el.pinInput.value = cleanDigits;
+
+  el.pinError.classList.add('hidden');
+  el.pinExistingBox.classList.add('hidden');
+  el.pinNewBox.classList.add('hidden');
+  el.pinConfirmBtn.classList.add('hidden');
+
+  if (cleanDigits.length < 4) {
+    el.pinLoadingRow.classList.add('hidden');
+    state.pinDraft.pin = '';
+    return;
+  }
+
+  const nonce = ++pinLookupNonce;
+  el.pinLoadingRow.classList.remove('hidden');
+  const existing = await lookupProfileByPin(cleanDigits);
+  if (nonce !== pinLookupNonce) return;
+
+  el.pinLoadingRow.classList.add('hidden');
+  state.pinDraft.pin = cleanDigits;
+
+  if (existing) {
+    state.pinDraft.exists = true;
+    state.pinDraft.existingProfile = existing;
+    renderAvatarBox(el.pinExistingAvatar, existing.avatar, existing.name);
+    el.pinExistingName.textContent = existing.name;
+    el.pinExistingSub.textContent = `Đã tìm thấy hồ sơ · Mã ${cleanDigits}`;
+    el.pinExistingBox.classList.remove('hidden');
+    el.pinConfirmBtn.textContent = 'Vào tài khoản này';
+    el.pinConfirmBtn.classList.remove('hidden');
+  } else {
+    state.pinDraft.exists = false;
+    state.pinDraft.existingProfile = null;
+    updatePinNewAvatarUi();
+    el.pinNewBox.classList.remove('hidden');
+    el.pinConfirmBtn.textContent = 'Tạo tài khoản & Vào ngay';
+    el.pinConfirmBtn.classList.remove('hidden');
+  }
+}
+
+async function handlePinConfirm() {
+  const { pin, exists, existingProfile, newAvatar } = state.pinDraft;
+  if (!normalizePin(pin)) return;
+
+  el.pinError.classList.add('hidden');
+
+  if (!exists) {
+    const newName = el.pinNewNameInput.value.trim().slice(0, 40);
+    if (!newName) {
+      el.pinError.textContent = 'Bạn nhập tên hiển thị của mình nhé.';
+      el.pinError.classList.remove('hidden');
+      el.pinNewNameInput.focus();
+      return;
+    }
+  }
+
+  el.pinConfirmBtn.disabled = true;
+  setButtonLoading(el.pinConfirmBtn, exists ? 'Đang tải · Đang đăng nhập...' : 'Đang tải · Đang tạo tài khoản...');
+
+  try {
+    const uid = await authenticateWithPin(pin, { createIfMissing: !exists });
+    if (exists && existingProfile) {
+      setAccountPin(pin);
+      applyLoadedProfile(existingProfile);
+      el.pinModal.classList.add('hidden');
+      renderAll();
+      showToast(`Chào mừng trở lại, ${existingProfile.name}!`, 'success', 3500);
+    } else {
+      const newName = el.pinNewNameInput.value.trim().slice(0, 40);
+      const cleanAvatar = sanitizeAvatarData(newAvatar);
+      setAccountPin(pin);
+      setAuthorName(newName);
+      setAuthorAvatar(cleanAvatar);
+
+      if (state.db && state.firestoreApi && uid) {
+        await state.firestoreApi.setDoc(
+          state.firestoreApi.doc(state.db, 'profiles', pin),
+          {
+            pin,
+            name: newName,
+            avatar: cleanAvatar,
+            likedIds: [...state.likedIds].slice(0, 200),
+            ownerUid: uid,
+            updatedAt: state.firestoreApi.serverTimestamp(),
+          },
+          { merge: true }
+        );
+      } else {
+        await syncCurrentProfileToServer();
+      }
+
+      el.pinModal.classList.add('hidden');
+      renderAll();
+      showToast(`Tạo tài khoản thành công! (Mã ${pin})`, 'success', 4000);
+    }
+
+    const next = state.pendingAction;
+    state.pendingAction = null;
+    if (next) next();
+  } catch {
+    el.pinError.textContent = 'Đăng nhập chưa thành công, bạn thử lại nhé.';
+    el.pinError.classList.remove('hidden');
+  } finally {
+    el.pinConfirmBtn.disabled = false;
+    el.pinConfirmBtn.textContent = state.pinDraft.exists ? 'Vào tài khoản này' : 'Tạo tài khoản & Vào ngay';
+  }
+}
+
+async function handlePinNewAvatarSelected(file) {
+  if (!file) return;
+  el.pinNewAvatarTextBtn.disabled = true;
+  el.pinNewAvatarTextBtn.textContent = 'Đang tải ảnh...';
+  try {
+    const compressed = await compressAvatarFile(file);
+    if (compressed) {
+      state.pinDraft.newAvatar = compressed;
+      updatePinNewAvatarUi();
+    }
+  } catch {
+    showToast('Không đọc được ảnh đại diện, bạn thử chọn lại nhé');
+  } finally {
+    el.pinNewAvatarTextBtn.disabled = false;
+    el.pinNewAvatarTextBtn.textContent = 'Chọn ảnh đại diện (tuỳ chọn)';
+    el.pinAvatarInput.value = '';
+  }
 }
 
 async function deleteSpot(spot) {
@@ -1623,15 +2013,52 @@ async function connectBackend() {
 
     state.authUnsubscribe = authMod.onAuthStateChanged(auth, (user) => {
       state.currentUid = user?.uid || '';
+      renderAll();
     });
 
-    if (!auth.currentUser) {
+    if (state.accountPin) {
+      authenticateWithPin(state.accountPin, { createIfMissing: false }).catch(() => {
+        // Silent retry on next write
+      });
+    } else if (!auth.currentUser) {
       authMod.signInAnonymously(auth).catch(() => {
         // Silent retry on user write action
       });
     } else {
       state.currentUid = auth.currentUser.uid;
     }
+
+    state.profilesUnsubscribe = fsMod.onSnapshot(
+      fsMod.collection(db, 'profiles'),
+      (snapshot) => {
+        const byPin = new Map();
+        const byUid = new Map();
+        for (const docSnap of snapshot.docs) {
+          const d = docSnap.data();
+          const pin = normalizePin(d.pin || docSnap.id);
+          if (!pin) continue;
+          const profile = {
+            pin,
+            name: d.name || `Bạn #${pin}`,
+            avatar: sanitizeAvatarData(d.avatar),
+            likedIds: Array.isArray(d.likedIds) ? d.likedIds : [],
+            ownerUid: d.ownerUid || '',
+          };
+          byPin.set(pin, profile);
+          if (profile.ownerUid) byUid.set(profile.ownerUid, profile);
+        }
+        state.profilesByPin = byPin;
+        state.profilesByUid = byUid;
+
+        if (state.accountPin && byPin.has(state.accountPin)) {
+          applyLoadedProfile(byPin.get(state.accountPin));
+        }
+        renderAll();
+      },
+      () => {
+        // Ignore silent profile listener errors until rules propagate
+      }
+    );
 
     const spotsQuery = fsMod.query(
       fsMod.collection(db, 'spots'),
@@ -1652,6 +2079,7 @@ async function connectBackend() {
             address: d.address || '',
             district: d.district || 'Khu vực khác',
             author: d.author || 'Ẩn danh',
+            authorPin: normalizePin(d.authorPin || ''),
             authorAvatar: sanitizeAvatarData(d.authorAvatar),
             ownerUid: d.ownerUid || '',
             lat: typeof d.lat === 'number' ? d.lat : null,
@@ -1688,6 +2116,7 @@ async function connectBackend() {
             spotId: d.spotId || '',
             text: d.text || '',
             author: d.author || 'Bạn ẩn danh',
+            authorPin: normalizePin(d.authorPin || ''),
             authorAvatar: sanitizeAvatarData(d.authorAvatar),
             ownerUid: d.ownerUid || '',
             createdAtMs: ts,
@@ -1753,7 +2182,19 @@ function wireEvents() {
   el.dockExploreBtn.addEventListener('click', () => switchTab('explore'));
   el.dockAddBtn.addEventListener('click', openCaptureModal);
   el.dockProfileBtn.addEventListener('click', () => {
+    if (!state.accountPin) {
+      openPinModal(() => {
+        el.authorInput.value = getAuthorName();
+        updateProfilePinUi();
+        el.savedFilterLabel.textContent = state.onlyLiked
+          ? 'Đang xem quán đã thả tim (bấm để tắt)'
+          : `Xem các quán đã thả tim (${state.likedIds.size})`;
+        el.profileModal.classList.remove('hidden');
+      });
+      return;
+    }
     el.authorInput.value = getAuthorName();
+    updateProfilePinUi();
     el.savedFilterLabel.textContent = state.onlyLiked
       ? 'Đang xem quán đã thả tim (bấm để tắt)'
       : `Xem các quán đã thả tim (${state.likedIds.size})`;
@@ -1821,18 +2262,23 @@ function wireEvents() {
       el.commentsModal.classList.add('hidden');
     }
   });
-  el.commentAuthorInput.addEventListener('input', (e) => setAuthorName(e.target.value));
   el.commentForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (state.isSendingComment || !state.activeCommentSpotId) return;
 
-    const typedAuthor = el.commentAuthorInput.value.trim();
-    if (typedAuthor) setAuthorName(typedAuthor);
+    if (!state.accountPin) {
+      openPinModal(() => {
+        el.commentsModal.classList.remove('hidden');
+        el.commentTextInput.focus();
+      });
+      return;
+    }
 
     const validated = validateCommentInput({
       spotId: state.activeCommentSpotId,
       text: el.commentTextInput.value,
       author: getAuthorName(),
+      authorPin: getAccountPin(),
       authorAvatar: getAuthorAvatar(),
     });
     if (validated.error) {
@@ -1879,6 +2325,26 @@ function wireEvents() {
     }
   });
 
+  // 4-Digit PIN Sheet
+  el.closePinBtn.addEventListener('click', () => {
+    state.pendingAction = null;
+    el.pinModal.classList.add('hidden');
+  });
+  el.pinModal.addEventListener('click', (e) => {
+    if (e.target === el.pinModal) {
+      state.pendingAction = null;
+      el.pinModal.classList.add('hidden');
+    }
+  });
+  el.pinInput.addEventListener('input', handlePinInputChange);
+  el.pinNewNameInput.addEventListener('input', updatePinNewAvatarUi);
+  el.pinNewAvatarBtn.addEventListener('click', () => el.pinAvatarInput.click());
+  el.pinNewAvatarTextBtn.addEventListener('click', () => el.pinAvatarInput.click());
+  el.pinAvatarInput.addEventListener('change', (e) =>
+    handlePinNewAvatarSelected(e.target.files?.[0])
+  );
+  el.pinConfirmBtn.addEventListener('click', handlePinConfirm);
+
   // Profile & Settings
   el.closeProfileBtn.addEventListener('click', () => el.profileModal.classList.add('hidden'));
   el.profileModal.addEventListener('click', (e) => {
@@ -1891,9 +2357,32 @@ function wireEvents() {
     setAuthorAvatar('');
     renderAll();
     showToast('Đã xoá ảnh đại diện', 'success');
+    syncCurrentProfileToServer();
     syncAvatarToOwnSpots('');
   });
-  el.authorInput.addEventListener('input', (e) => setAuthorName(e.target.value));
+  el.profilePinPill.addEventListener('click', () => {
+    state.pinRevealed = !state.pinRevealed;
+    updateProfilePinUi();
+  });
+  el.saveProfileNameBtn.addEventListener('click', async () => {
+    const newName = el.authorInput.value.trim().slice(0, 40);
+    if (!newName) {
+      showToast('Bạn nhập tên hiển thị nhé');
+      return;
+    }
+    el.saveProfileNameBtn.disabled = true;
+    el.saveProfileNameBtn.textContent = 'Đang tải...';
+    setAuthorName(newName);
+    await syncCurrentProfileToServer();
+    renderAll();
+    el.saveProfileNameBtn.disabled = false;
+    el.saveProfileNameBtn.textContent = 'Lưu tên';
+    showToast('Đã cập nhật tên thành công!', 'success');
+  });
+  el.switchAccountBtn.addEventListener('click', () => {
+    el.profileModal.classList.add('hidden');
+    openPinModal();
+  });
   el.copyLinkMenuBtn.addEventListener('click', () => {
     el.profileModal.classList.add('hidden');
     copyAppLink();
@@ -1923,6 +2412,7 @@ function wireEvents() {
       district: state.selectedDistrict,
       photos: state.photos,
       author: getAuthorName(),
+      authorPin: getAccountPin(),
       authorAvatar: getAuthorAvatar(),
       lat: state.coords?.lat,
       lng: state.coords?.lng,

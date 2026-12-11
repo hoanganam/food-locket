@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#ffffff" />
     <title>Food Locket — Quán ngon theo quận</title>
-    <link rel="stylesheet" href="./styles.css?v=7" />
+    <link rel="stylesheet" href="./styles.css?v=8" />
   </head>
   <body>
     <main class="app">
@@ -115,6 +115,7 @@
     <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden />
     <input id="galleryInput" type="file" accept="image/*" multiple hidden />
     <input id="avatarInput" type="file" accept="image/*" hidden />
+    <input id="pinAvatarInput" type="file" accept="image/*" hidden />
 
     <!-- CAPTURE / EDIT MODAL SHEET -->
     <div id="captureModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
@@ -146,6 +147,11 @@
           <button id="pickGalleryBtn" class="subtle-btn" type="button">Chọn nhiều ảnh từ thư viện</button>
           <span id="photoMeta" class="photo-meta">Tối đa 4 ảnh</span>
         </div>
+
+            <div class="photo-bar">
+              <button id="pickGalleryBtn" class="subtle-btn" type="button">Chọn nhiều ảnh từ thư viện</button>
+              <span id="photoMeta" class="photo-meta">Tối đa 4 ảnh</span>
+            </div>
 
         <form id="spotForm" novalidate>
           <div class="field">
@@ -209,15 +215,6 @@
         <div id="commentsList" class="comments-list"></div>
 
         <form id="commentForm" class="comment-composer" novalidate>
-          <div class="comment-author-row">
-            <input
-              id="commentAuthorInput"
-              class="comment-author-input"
-              type="text"
-              placeholder="Tên của bạn (tuỳ chọn)..."
-              maxlength="40"
-            />
-          </div>
           <div class="comment-input-row">
             <input
               id="commentTextInput"
@@ -235,6 +232,73 @@
             </button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- 4-DIGIT PIN LOGIN / SIGNUP SHEET -->
+    <div id="pinModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-sheet">
+        <div class="sheet-handle"></div>
+        <div class="modal-head">
+          <div class="modal-title">Nhập mã 4 số của bạn</div>
+          <button id="closePinBtn" class="close-btn" type="button">✕</button>
+        </div>
+
+        <p class="pin-subtitle">
+          Nhập 4 số bất kỳ để tạo hồ sơ riêng — sau đổi máy khác chỉ cần nhập đúng 4 số này là tự đồng bộ lại tên, ảnh đại diện &amp; bài đã đăng.
+        </p>
+
+        <div class="pin-input-wrap">
+          <input
+            id="pinInput"
+            class="pin-input"
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            maxlength="4"
+            placeholder="••••"
+            autocomplete="one-time-code"
+          />
+        </div>
+
+        <div id="pinLoadingRow" class="suggestion-loading hidden" style="justify-content: center">
+          <span class="spinner"></span>
+          <span>Đang tải kiểm tra mã...</span>
+        </div>
+
+        <!-- Existing Account Preview -->
+        <div id="pinExistingBox" class="pin-account-card hidden">
+          <div id="pinExistingAvatar" class="profile-avatar-circle small"></div>
+          <div class="pin-account-info">
+            <div id="pinExistingName" class="pin-account-name"></div>
+            <div id="pinExistingSub" class="pin-account-sub"></div>
+          </div>
+        </div>
+
+        <!-- New Account Setup -->
+        <div id="pinNewBox" class="pin-new-box hidden">
+          <div class="pin-new-hint">Mã này chưa có tài khoản — tạo hồ sơ mới cho bạn:</div>
+          <div class="profile-avatar-editor" style="margin-bottom: 12px">
+            <button id="pinNewAvatarBtn" class="profile-avatar-circle small" type="button" aria-label="Chọn ảnh đại diện">
+              <span id="pinNewAvatarInitial">?</span>
+              <img id="pinNewAvatarImg" class="avatar-fill hidden" alt="Ảnh đại diện" />
+            </button>
+            <button id="pinNewAvatarTextBtn" class="subtle-btn" type="button">Chọn ảnh đại diện (tuỳ chọn)</button>
+          </div>
+          <div class="field">
+            <label class="field-label" for="pinNewNameInput">Tên hiển thị của bạn</label>
+            <input
+              id="pinNewNameInput"
+              class="soft-input"
+              type="text"
+              placeholder="VD: Đức Anh, Minh, Linh..."
+              maxlength="40"
+            />
+          </div>
+        </div>
+
+        <button id="pinConfirmBtn" class="submit-pill hidden" type="button">Tiếp tục</button>
+        <div id="pinError" class="inline-error hidden"></div>
       </div>
     </div>
 
@@ -256,17 +320,21 @@
             <button id="changeAvatarBtn" class="subtle-btn" type="button">Đổi ảnh đại diện</button>
             <button id="removeAvatarBtn" class="subtle-btn hidden" type="button">Xoá ảnh</button>
           </div>
+          <button id="profilePinPill" class="pin-badge-btn hidden" type="button">Mã đăng nhập: •••• (bấm để xem)</button>
         </div>
 
         <div class="field">
           <label class="field-label" for="authorInput">Tên hiển thị của bạn</label>
-          <input
-            id="authorInput"
-            class="soft-input"
-            type="text"
-            placeholder="VD: Đức Anh, Minh, Linh..."
-            maxlength="40"
-          />
+          <div class="input-row">
+            <input
+              id="authorInput"
+              class="soft-input"
+              type="text"
+              placeholder="VD: Đức Anh, Minh, Linh..."
+              maxlength="40"
+            />
+            <button id="saveProfileNameBtn" class="gps-btn" type="button">Lưu tên</button>
+          </div>
         </div>
 
         <div class="sheet-menu">
@@ -277,6 +345,10 @@
           <button id="toggleSavedFilterBtn" class="sheet-menu-btn" type="button">
             <span id="savedFilterLabel">Xem các quán đã thả tim</span>
             <span>♥</span>
+          </button>
+          <button id="switchAccountBtn" class="sheet-menu-btn" type="button">
+            <span id="switchAccountLabel">Đăng nhập / Đổi mã 4 số</span>
+            <span>⇄</span>
           </button>
         </div>
       </div>
@@ -294,6 +366,6 @@
       </div>
     </div>
 
-    <script type="module" src="./app.js?v=7"></script>
+    <script type="module" src="./app.js?v=8"></script>
   </body>
 </html>
