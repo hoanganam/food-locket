@@ -10,7 +10,26 @@ const CONFIG_KEYS = [
 ];
 
 const MAX_PHOTO_DATA_LENGTH = 340_000;
+const MAX_TOTAL_PHOTOS_LENGTH = 820_000;
 const MAX_AVATAR_DATA_LENGTH = 25_000;
+export const MAX_PHOTOS_PER_SPOT = 4;
+
+/** Return normalized array of valid photo data URLs for a spot (1..4 photos). */
+export function getSpotPhotos(spot) {
+  if (!spot) return [];
+  const raw = [];
+  if (typeof spot.photoData === 'string' && spot.photoData.startsWith('data:image/')) {
+    raw.push(spot.photoData);
+  }
+  if (Array.isArray(spot.extraPhotos)) {
+    for (const p of spot.extraPhotos) {
+      if (typeof p === 'string' && p.startsWith('data:image/')) {
+        raw.push(p);
+      }
+    }
+  }
+  return raw.slice(0, MAX_PHOTOS_PER_SPOT);
+}
 
 /** Validate an optional profile avatar data URL (small square image). */
 export function sanitizeAvatarData(avatarData) {
@@ -97,6 +116,7 @@ export function validateSpotInput({
   address,
   district,
   photoData,
+  photos,
   author,
   authorAvatar,
   lat,
@@ -106,14 +126,26 @@ export function validateSpotInput({
   const cleanAddress = String(address || '').trim().slice(0, 240);
   const cleanDistrict = String(district || '').trim();
   const cleanAuthor = String(author || '').trim().slice(0, 40) || 'Ẩn danh';
-  const cleanPhoto = String(photoData || '').trim();
   const cleanAvatar = sanitizeAvatarData(authorAvatar);
 
-  if (!cleanPhoto || !cleanPhoto.startsWith('data:image/')) {
-    return { error: 'Bạn nhớ chụp hoặc chọn 1 tấm ảnh quán / món ăn nhé.' };
+  const rawPhotos = Array.isArray(photos)
+    ? photos.map((p) => String(p || '').trim()).filter(Boolean)
+    : photoData
+      ? [String(photoData).trim()]
+      : [];
+
+  if (!rawPhotos.length || !rawPhotos.every((p) => p.startsWith('data:image/'))) {
+    return { error: 'Bạn nhớ chụp hoặc chọn ít nhất 1 tấm ảnh quán / món ăn nhé.' };
   }
-  if (cleanPhoto.length > MAX_PHOTO_DATA_LENGTH) {
-    return { error: 'Ảnh nén vẫn hơi nặng, bạn chụp lại giúp mình nhé.' };
+  if (rawPhotos.length > MAX_PHOTOS_PER_SPOT) {
+    return { error: `Mỗi bài tối đa ${MAX_PHOTOS_PER_SPOT} ảnh thôi nhé.` };
+  }
+  if (rawPhotos.some((p) => p.length > MAX_PHOTO_DATA_LENGTH)) {
+    return { error: 'Có ảnh hơi nặng, bạn chụp lại giúp mình nhé.' };
+  }
+  const totalLen = rawPhotos.reduce((sum, p) => sum + p.length, 0);
+  if (totalLen > MAX_TOTAL_PHOTOS_LENGTH) {
+    return { error: 'Tổng dung lượng ảnh hơi lớn, bạn bớt 1 ảnh hoặc chụp lại nhé.' };
   }
   if (!cleanName) {
     return { error: 'Bạn nhập tên quán hoặc món ngon nhé.' };
@@ -130,8 +162,12 @@ export function validateSpotInput({
     address: cleanAddress,
     district: cleanDistrict,
     author: cleanAuthor,
-    photoData: cleanPhoto,
+    photoData: rawPhotos[0],
   };
+
+  if (rawPhotos.length > 1) {
+    data.extraPhotos = rawPhotos.slice(1);
+  }
 
   if (cleanAvatar) {
     data.authorAvatar = cleanAvatar;

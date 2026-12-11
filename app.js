@@ -2,7 +2,9 @@ import {
   buildGoogleMapsUrl,
   canDeleteComment,
   canManageSpot,
+  getSpotPhotos,
   isValidFirebaseConfig,
+  MAX_PHOTOS_PER_SPOT,
   sanitizeAvatarData,
   validateCommentInput,
   validateSpotInput,
@@ -63,7 +65,9 @@ const state = {
   editingSpotId: null,
   activeCommentSpotId: null,
   coords: null,
-  photoData: '',
+  photos: [],
+  activePhotoIdx: 0,
+  replaceActivePhoto: false,
   isSubmitting: false,
   isSendingComment: false,
   likedIds: loadLikedIds(),
@@ -99,6 +103,7 @@ const el = {
   capturePrompt: document.getElementById('capturePrompt'),
   previewImg: document.getElementById('previewImg'),
   retakeBtn: document.getElementById('retakeBtn'),
+  photoThumbStrip: document.getElementById('photoThumbStrip'),
   pickGalleryBtn: document.getElementById('pickGalleryBtn'),
   photoMeta: document.getElementById('photoMeta'),
   spotForm: document.getElementById('spotForm'),
@@ -493,6 +498,78 @@ function renderCommentsModal() {
   el.commentsList.scrollTop = el.commentsList.scrollHeight;
 }
 
+function buildPhotoGallery(spot) {
+  const photos = getSpotPhotos(spot);
+  const frame = document.createElement('div');
+  frame.className = 'post-photo-frame';
+
+  if (photos.length <= 1) {
+    if (photos[0]) {
+      const img = document.createElement('img');
+      img.className = 'post-photo';
+      img.src = photos[0];
+      img.alt = spot.name;
+      img.loading = 'lazy';
+      frame.appendChild(img);
+    }
+    return { frameEl: frame, dotsEl: null };
+  }
+
+  const carousel = document.createElement('div');
+  carousel.className = 'photo-carousel';
+
+  const dotsWrap = document.createElement('div');
+  dotsWrap.className = 'carousel-dots';
+  const dotButtons = [];
+
+  const counter = document.createElement('span');
+  counter.className = 'carousel-counter';
+  counter.textContent = `1 / ${photos.length}`;
+
+  const setActiveSlide = (idx) => {
+    const safeIdx = Math.max(0, Math.min(photos.length - 1, idx));
+    counter.textContent = `${safeIdx + 1} / ${photos.length}`;
+    dotButtons.forEach((btn, i) => btn.classList.toggle('active', i === safeIdx));
+  };
+
+  photos.forEach((src, i) => {
+    const slide = document.createElement('div');
+    slide.className = 'photo-slide';
+    const img = document.createElement('img');
+    img.className = 'post-photo';
+    img.src = src;
+    img.alt = `${spot.name} (${i + 1})`;
+    img.loading = 'lazy';
+    slide.appendChild(img);
+    carousel.appendChild(slide);
+
+    const dot = document.createElement('button');
+    dot.type = 'button';
+    dot.className = `carousel-dot ${i === 0 ? 'active' : ''}`;
+    dot.setAttribute('aria-label', `Ảnh ${i + 1}`);
+    dot.addEventListener('click', () => {
+      carousel.scrollTo({ left: carousel.clientWidth * i, behavior: 'smooth' });
+      setActiveSlide(i);
+    });
+    dotButtons.push(dot);
+    dotsWrap.appendChild(dot);
+  });
+
+  carousel.addEventListener(
+    'scroll',
+    () => {
+      if (!carousel.clientWidth) return;
+      const idx = Math.round(carousel.scrollLeft / carousel.clientWidth);
+      setActiveSlide(idx);
+    },
+    { passive: true }
+  );
+
+  frame.appendChild(carousel);
+  frame.appendChild(counter);
+  return { frameEl: frame, dotsEl: dotsWrap };
+}
+
 function openSpotActions(spot) {
   el.detailTitle.textContent = spot.name;
   el.detailContent.replaceChildren();
@@ -502,16 +579,15 @@ function openSpotActions(spot) {
   sub.textContent = `${spot.district} · ${spot.address} · chia sẻ bởi ${spot.author || 'Ẩn danh'}`;
   el.detailContent.appendChild(sub);
 
-  if (spot.photoData && spot.photoData.startsWith('data:image/')) {
-    const frame = document.createElement('div');
-    frame.className = 'post-photo-frame';
-    frame.style.marginBottom = '14px';
-    const img = document.createElement('img');
-    img.className = 'post-photo';
-    img.src = spot.photoData;
-    img.alt = spot.name;
-    frame.appendChild(img);
-    el.detailContent.appendChild(frame);
+  const photos = getSpotPhotos(spot);
+  if (photos.length > 0) {
+    const { frameEl, dotsEl } = buildPhotoGallery(spot);
+    frameEl.style.marginBottom = dotsEl ? '8px' : '14px';
+    el.detailContent.appendChild(frameEl);
+    if (dotsEl) {
+      dotsEl.style.marginBottom = '14px';
+      el.detailContent.appendChild(dotsEl);
+    }
   }
 
   const menu = document.createElement('div');
@@ -639,16 +715,7 @@ function buildPostCard(spot) {
   head.appendChild(authorWrap);
   head.appendChild(moreBtn);
 
-  const photoFrame = document.createElement('div');
-  photoFrame.className = 'post-photo-frame';
-  if (spot.photoData && spot.photoData.startsWith('data:image/')) {
-    const img = document.createElement('img');
-    img.className = 'post-photo';
-    img.src = spot.photoData;
-    img.alt = spot.name;
-    img.loading = 'lazy';
-    photoFrame.appendChild(img);
-  }
+  const { frameEl: photoFrame, dotsEl: photoDots } = buildPhotoGallery(spot);
 
   const actions = document.createElement('div');
   actions.className = 'post-actions';
@@ -716,6 +783,7 @@ function buildPostCard(spot) {
 
   card.appendChild(head);
   card.appendChild(photoFrame);
+  if (photoDots) card.appendChild(photoDots);
   card.appendChild(actions);
 
   if (spotComments.length > 0) {
@@ -861,13 +929,20 @@ function renderDistrictBoard() {
 
       const wrap = document.createElement('div');
       wrap.className = 'mini-photo-wrap';
-      if (spot.photoData && spot.photoData.startsWith('data:image/')) {
+      const spotPhotos = getSpotPhotos(spot);
+      if (spotPhotos[0]) {
         const img = document.createElement('img');
         img.className = 'mini-photo';
-        img.src = spot.photoData;
+        img.src = spotPhotos[0];
         img.alt = spot.name;
         img.loading = 'lazy';
         wrap.appendChild(img);
+      }
+      if (spotPhotos.length > 1) {
+        const multiBadge = document.createElement('span');
+        multiBadge.className = 'mini-multi-badge';
+        multiBadge.textContent = `${spotPhotos.length} ảnh`;
+        wrap.appendChild(multiBadge);
       }
 
       const name = document.createElement('div');
@@ -940,6 +1015,72 @@ function setCoords(coords) {
   el.gpsPinBadge.classList.toggle('hidden', !coords);
 }
 
+function renderCapturePhotos() {
+  if (!state.photos.length) {
+    state.activePhotoIdx = 0;
+    el.previewImg.src = '';
+    el.previewImg.classList.add('hidden');
+    el.capturePrompt.classList.remove('hidden');
+    el.retakeBtn.classList.add('hidden');
+    el.captureBox.classList.remove('has-photo');
+    el.photoThumbStrip.classList.add('hidden');
+    el.photoThumbStrip.replaceChildren();
+    el.photoMeta.textContent = `Tối đa ${MAX_PHOTOS_PER_SPOT} ảnh`;
+    return;
+  }
+
+  state.activePhotoIdx = Math.max(0, Math.min(state.photos.length - 1, state.activePhotoIdx));
+  el.previewImg.src = state.photos[state.activePhotoIdx];
+  el.previewImg.classList.remove('hidden');
+  el.capturePrompt.classList.add('hidden');
+  el.retakeBtn.classList.remove('hidden');
+  el.captureBox.classList.add('has-photo');
+  el.photoMeta.textContent = `Đã chọn ${state.photos.length}/${MAX_PHOTOS_PER_SPOT} ảnh`;
+
+  el.photoThumbStrip.replaceChildren();
+  state.photos.forEach((src, i) => {
+    const tile = document.createElement('div');
+    tile.className = `photo-thumb ${i === state.activePhotoIdx ? 'active' : ''}`;
+    tile.addEventListener('click', () => {
+      state.activePhotoIdx = i;
+      renderCapturePhotos();
+    });
+
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = `Ảnh ${i + 1}`;
+    tile.appendChild(img);
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'photo-thumb-remove';
+    removeBtn.setAttribute('aria-label', 'Xoá ảnh');
+    removeBtn.textContent = '✕';
+    removeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.photos.splice(i, 1);
+      renderCapturePhotos();
+    });
+    tile.appendChild(removeBtn);
+    el.photoThumbStrip.appendChild(tile);
+  });
+
+  if (state.photos.length < MAX_PHOTOS_PER_SPOT) {
+    const addMoreBtn = document.createElement('button');
+    addMoreBtn.type = 'button';
+    addMoreBtn.className = 'photo-thumb-add';
+    addMoreBtn.setAttribute('aria-label', 'Chụp thêm ảnh');
+    addMoreBtn.textContent = '+';
+    addMoreBtn.addEventListener('click', () => {
+      state.replaceActivePhoto = false;
+      el.cameraInput.click();
+    });
+    el.photoThumbStrip.appendChild(addMoreBtn);
+  }
+
+  el.photoThumbStrip.classList.remove('hidden');
+}
+
 function openCaptureModal() {
   if (state.editingSpotId) {
     resetCaptureForm();
@@ -948,6 +1089,7 @@ function openCaptureModal() {
   el.captureModalTitle.textContent = 'Chia sẻ quán ngon';
   el.submitBtn.textContent = 'Gửi quán';
   el.formError.classList.add('hidden');
+  renderCapturePhotos();
   el.captureModal.classList.remove('hidden');
 }
 
@@ -962,42 +1104,26 @@ function openEditModal(spot) {
   setFormDistrict(spot.district || '');
   setCoords(spot.lat != null && spot.lng != null ? { lat: spot.lat, lng: spot.lng } : null);
 
-  state.photoData = spot.photoData || '';
-  if (state.photoData) {
-    el.previewImg.src = state.photoData;
-    el.previewImg.classList.remove('hidden');
-    el.capturePrompt.classList.add('hidden');
-    el.retakeBtn.classList.remove('hidden');
-    el.captureBox.classList.add('has-photo');
-    el.photoMeta.textContent = 'Ảnh hiện tại (có thể chụp lại)';
-  } else {
-    el.previewImg.classList.add('hidden');
-    el.capturePrompt.classList.remove('hidden');
-    el.retakeBtn.classList.add('hidden');
-    el.captureBox.classList.remove('has-photo');
-    el.photoMeta.textContent = 'Chưa có ảnh';
-  }
-
+  state.photos = getSpotPhotos(spot);
+  state.activePhotoIdx = 0;
+  renderCapturePhotos();
   el.captureModal.classList.remove('hidden');
 }
 
 function resetCaptureForm() {
   state.editingSpotId = null;
-  state.photoData = '';
+  state.photos = [];
+  state.activePhotoIdx = 0;
+  state.replaceActivePhoto = false;
   setCoords(null);
   el.cameraInput.value = '';
   el.galleryInput.value = '';
-  el.previewImg.src = '';
-  el.previewImg.classList.add('hidden');
-  el.capturePrompt.classList.remove('hidden');
-  el.retakeBtn.classList.add('hidden');
-  el.captureBox.classList.remove('has-photo');
-  el.photoMeta.textContent = 'Chưa có ảnh';
   el.nameInput.value = '';
   el.addressInput.value = '';
   el.formError.classList.add('hidden');
   el.captureModalTitle.textContent = 'Chia sẻ quán ngon';
   el.submitBtn.textContent = 'Gửi quán';
+  renderCapturePhotos();
 }
 
 async function compressPhotoForFirestore(file) {
@@ -1011,9 +1137,9 @@ async function compressPhotoForFirestore(file) {
     });
 
     const attempts = [
-      { maxDim: 760, quality: 0.8 },
-      { maxDim: 600, quality: 0.7 },
-      { maxDim: 460, quality: 0.6 },
+      { maxDim: 680, quality: 0.76 },
+      { maxDim: 560, quality: 0.68 },
+      { maxDim: 440, quality: 0.58 },
     ];
 
     for (const { maxDim, quality } of attempts) {
@@ -1027,7 +1153,7 @@ async function compressPhotoForFirestore(file) {
       canvas.getContext('2d').drawImage(img, 0, 0, width, height);
 
       const dataUrl = canvas.toDataURL('image/jpeg', quality);
-      if (dataUrl.length <= 320_000) {
+      if (dataUrl.length <= 195_000) {
         return { dataUrl };
       }
     }
@@ -1107,24 +1233,45 @@ async function handleAvatarSelected(file) {
   }
 }
 
-async function handleFileSelected(file) {
-  if (!file) return;
+async function handleFilesSelected(fileList, { replace = false } = {}) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
   el.formError.classList.add('hidden');
   el.photoMeta.textContent = 'Đang tải ảnh...';
+
   try {
-    const { dataUrl } = await compressPhotoForFirestore(file);
-    state.photoData = dataUrl;
-    el.previewImg.src = dataUrl;
-    el.previewImg.classList.remove('hidden');
-    el.capturePrompt.classList.add('hidden');
-    el.retakeBtn.classList.remove('hidden');
-    el.captureBox.classList.add('has-photo');
-    el.photoMeta.textContent = 'Đã chọn ảnh';
+    if (replace && state.photos.length > 0) {
+      const { dataUrl } = await compressPhotoForFirestore(files[0]);
+      state.photos[state.activePhotoIdx] = dataUrl;
+      renderCapturePhotos();
+      return;
+    }
+
+    const remaining = MAX_PHOTOS_PER_SPOT - state.photos.length;
+    if (remaining <= 0) {
+      showToast(`Mỗi bài tối đa ${MAX_PHOTOS_PER_SPOT} ảnh`);
+      renderCapturePhotos();
+      return;
+    }
+
+    if (files.length > remaining) {
+      showToast(`Chỉ thêm tối đa ${MAX_PHOTOS_PER_SPOT} ảnh mỗi quán`);
+    }
+
+    const toProcess = files.slice(0, remaining);
+    for (const f of toProcess) {
+      const { dataUrl } = await compressPhotoForFirestore(f);
+      state.photos.push(dataUrl);
+      state.activePhotoIdx = state.photos.length - 1;
+    }
+    renderCapturePhotos();
   } catch (err) {
-    state.photoData = '';
-    el.photoMeta.textContent = 'Chưa có ảnh';
+    renderCapturePhotos();
     el.formError.textContent = err.message || 'Không đọc được ảnh này, bạn thử chụp lại nhé.';
     el.formError.classList.remove('hidden');
+  } finally {
+    el.cameraInput.value = '';
+    el.galleryInput.value = '';
   }
 }
 
@@ -1314,6 +1461,7 @@ async function connectBackend() {
             lat: typeof d.lat === 'number' ? d.lat : null,
             lng: typeof d.lng === 'number' ? d.lng : null,
             photoData: d.photoData || '',
+            extraPhotos: Array.isArray(d.extraPhotos) ? d.extraPhotos : [],
             createdAtMs: ts,
           };
         });
@@ -1428,12 +1576,22 @@ function wireEvents() {
   });
   el.captureBox.addEventListener('click', (e) => {
     if (e.target === el.retakeBtn) return;
-    if (!state.photoData) el.cameraInput.click();
+    if (!state.photos.length) {
+      state.replaceActivePhoto = false;
+      el.cameraInput.click();
+    }
   });
-  el.retakeBtn.addEventListener('click', () => el.cameraInput.click());
+  el.retakeBtn.addEventListener('click', () => {
+    state.replaceActivePhoto = true;
+    el.cameraInput.click();
+  });
   el.pickGalleryBtn.addEventListener('click', () => el.galleryInput.click());
-  el.cameraInput.addEventListener('change', (e) => handleFileSelected(e.target.files?.[0]));
-  el.galleryInput.addEventListener('change', (e) => handleFileSelected(e.target.files?.[0]));
+  el.cameraInput.addEventListener('change', (e) =>
+    handleFilesSelected(e.target.files, { replace: state.replaceActivePhoto })
+  );
+  el.galleryInput.addEventListener('change', (e) =>
+    handleFilesSelected(e.target.files, { replace: false })
+  );
   el.locateBtn.addEventListener('click', fillCurrentLocation);
   el.clearGpsBtn.addEventListener('click', () => setCoords(null));
   el.addressInput.addEventListener('blur', () => {
@@ -1553,7 +1711,7 @@ function wireEvents() {
       name: el.nameInput.value,
       address: el.addressInput.value,
       district: state.selectedDistrict,
-      photoData: state.photoData,
+      photos: state.photos,
       author: getAuthorName(),
       authorAvatar: getAuthorAvatar(),
       lat: state.coords?.lat,
@@ -1579,6 +1737,7 @@ function wireEvents() {
           const ref = state.firestoreApi.doc(state.db, 'spots', state.editingSpotId);
           await state.firestoreApi.updateDoc(ref, {
             ...validated.data,
+            extraPhotos: validated.data.extraPhotos || [],
             lat: validated.data.lat ?? null,
             lng: validated.data.lng ?? null,
             ownerUid: uid,

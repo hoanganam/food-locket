@@ -113,7 +113,7 @@
 
     <!-- HIDDEN FILE INPUTS -->
     <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden />
-    <input id="galleryInput" type="file" accept="image/*" hidden />
+    <input id="galleryInput" type="file" accept="image/*" multiple hidden />
     <input id="avatarInput" type="file" accept="image/*" hidden />
 
     <!-- CAPTURE / EDIT MODAL SHEET -->
@@ -140,9 +140,11 @@
           <button id="retakeBtn" class="retake-btn hidden" type="button">Chụp lại</button>
         </div>
 
+        <div id="photoThumbStrip" class="photo-thumb-strip hidden"></div>
+
         <div class="photo-bar">
-          <button id="pickGalleryBtn" class="subtle-btn" type="button">Chọn từ thư viện</button>
-          <span id="photoMeta" class="photo-meta">Chưa có ảnh</span>
+          <button id="pickGalleryBtn" class="subtle-btn" type="button">Chọn nhiều ảnh từ thư viện</button>
+          <span id="photoMeta" class="photo-meta">Tối đa 4 ảnh</span>
         </div>
 
         <form id="spotForm" novalidate>

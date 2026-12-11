@@ -386,6 +386,7 @@ body {
 }
 
 .post-photo-frame {
+  position: relative;
   width: 100%;
   aspect-ratio: 1 / 0.92;
   border-radius: 26px;
@@ -399,6 +400,66 @@ body {
   height: 100%;
   object-fit: cover;
   display: block;
+}
+
+.photo-carousel {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.photo-carousel::-webkit-scrollbar {
+  display: none;
+}
+
+.photo-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  scroll-snap-align: start;
+}
+
+.carousel-counter {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: rgba(17, 17, 19, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.carousel-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: -2px;
+}
+
+.carousel-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  border: 0;
+  padding: 0;
+  background: #d4d4da;
+  cursor: pointer;
+  transition: width 0.16s ease, background 0.16s ease;
+}
+
+.carousel-dot.active {
+  width: 16px;
+  background: var(--ink);
 }
 
 .post-actions {
@@ -526,12 +587,25 @@ body {
 }
 
 .mini-photo-wrap {
+  position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
   border-radius: 20px;
   overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--card-border);
+}
+
+.mini-multi-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(17, 17, 19, 0.72);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .mini-photo {
@@ -915,6 +989,76 @@ body {
   font-weight: 700;
   cursor: pointer;
   box-shadow: var(--shadow-soft);
+}
+
+.photo-thumb-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 10px;
+  scrollbar-width: none;
+}
+
+.photo-thumb-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.photo-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 58px;
+  height: 58px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  background: var(--surface);
+  padding: 0;
+  cursor: pointer;
+}
+
+.photo-thumb.active {
+  border-color: var(--ink);
+}
+
+.photo-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.photo-thumb-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(17, 17, 19, 0.78);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.photo-thumb-add {
+  flex: 0 0 auto;
+  width: 58px;
+  height: 58px;
+  border-radius: 14px;
+  border: 1.5px dashed rgba(17, 17, 19, 0.24);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
 }
 
 .photo-bar {

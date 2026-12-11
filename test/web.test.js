@@ -8,6 +8,7 @@ import {
   canManageSpot,
   decodeConfigHash,
   encodeConfigHash,
+  getSpotPhotos,
   isValidFirebaseConfig,
   parseFirebaseConfigInput,
   sanitizeAvatarData,
@@ -198,6 +199,43 @@ test('validateSpotInput checks required fields, image format, size, and district
     author: 'Đức Anh',
     photoData: 'data:image/jpeg;base64,abc',
   });
+
+  const multi = validateSpotInput({
+    photos: [
+      'data:image/jpeg;base64,img1',
+      'data:image/jpeg;base64,img2',
+      'data:image/jpeg;base64,img3',
+    ],
+    name: 'Ốc Đào',
+    address: '212B Nguyễn Trãi',
+    district: 'Quận 1',
+    author: 'Đức Anh',
+  });
+  assert.equal(multi.error, undefined);
+  assert.equal(multi.data.photoData, 'data:image/jpeg;base64,img1');
+  assert.deepEqual(multi.data.extraPhotos, [
+    'data:image/jpeg;base64,img2',
+    'data:image/jpeg;base64,img3',
+  ]);
+  assert.deepEqual(getSpotPhotos(multi.data), [
+    'data:image/jpeg;base64,img1',
+    'data:image/jpeg;base64,img2',
+    'data:image/jpeg;base64,img3',
+  ]);
+
+  const tooMany = validateSpotInput({
+    photos: [
+      'data:image/jpeg;base64,1',
+      'data:image/jpeg;base64,2',
+      'data:image/jpeg;base64,3',
+      'data:image/jpeg;base64,4',
+      'data:image/jpeg;base64,5',
+    ],
+    name: 'Test',
+    address: '12 Lê Lợi',
+    district: 'Quận 1',
+  });
+  assert.match(tooMany.error, /tối đa 4 ảnh/i);
 });
 
 test('canManageSpot enforces device ownership on live spots while allowing legacy spots', () => {
