@@ -7,7 +7,9 @@ import {
   canDeleteComment,
   canManageSpot,
   decodeConfigHash,
+  dedupePlaceSuggestions,
   encodeConfigHash,
+  formatPhotonSuggestion,
   getSpotPhotos,
   isValidFirebaseConfig,
   parseFirebaseConfigInput,
@@ -272,6 +274,51 @@ test('validateCommentInput and canDeleteComment enforce validation and ownership
   assert.equal(canDeleteComment({ ownerUid: 'u1' }, { isLive: true, currentUid: 'u2' }), false);
   assert.equal(canDeleteComment({ ownerUid: '' }, { isLive: true, currentUid: 'u1' }), false);
   assert.equal(canDeleteComment({ ownerUid: 'demo' }, { isLive: false, currentUid: '' }), true);
+});
+
+test('formatPhotonSuggestion and dedupePlaceSuggestions normalize places and auto-resolve TP.HCM districts', () => {
+  const s1 = formatPhotonSuggestion({
+    geometry: { coordinates: [106.6927189, 10.7713922] },
+    properties: {
+      name: 'Bánh Mì Huỳnh Hoa',
+      housenumber: '26',
+      street: 'Đường Lê Thị Riêng',
+      district: 'Bến Thành',
+      city: 'Ho Chi Minh City',
+    },
+  });
+  assert.equal(s1.name, 'Bánh Mì Huỳnh Hoa');
+  assert.equal(s1.address, '26 Đường Lê Thị Riêng, Bến Thành');
+  assert.equal(s1.district, 'Quận 1');
+  assert.equal(s1.lat, 10.771392);
+  assert.equal(s1.lng, 106.692719);
+
+  const s1Dup = formatPhotonSuggestion({
+    geometry: { coordinates: [106.692371, 10.7714689] },
+    properties: {
+      name: 'Bánh Mì Huynh Hoa',
+      housenumber: '26',
+      street: 'Đường Lê Thị Riêng',
+      district: 'Bến Thành',
+      city: 'Thành phố Hồ Chí Minh',
+    },
+  });
+
+  const s2 = formatPhotonSuggestion({
+    geometry: { coordinates: [106.6893777, 10.7897734] },
+    properties: {
+      name: 'Phở Hòa Pasteur',
+      street: 'Đường Pasteur',
+      district: 'Xuân Hòa',
+      city: 'Thành phố Hồ Chí Minh',
+    },
+  });
+  assert.equal(s2.district, 'Quận 3');
+
+  const deduped = dedupePlaceSuggestions([s1, s1Dup, s2]);
+  assert.equal(deduped.length, 2);
+  assert.equal(deduped[0].name, 'Bánh Mì Huỳnh Hoa');
+  assert.equal(deduped[1].name, 'Phở Hòa Pasteur');
 });
 
 test('all static entry files exist, index.html hides technical Firebase UI, and loads module app.js', () => {

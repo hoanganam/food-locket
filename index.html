@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#ffffff" />
     <title>Food Locket — Quán ngon theo quận</title>
-    <link rel="stylesheet" href="./styles.css?v=6" />
+    <link rel="stylesheet" href="./styles.css?v=7" />
   </head>
   <body>
     <main class="app">
@@ -150,14 +150,18 @@
         <form id="spotForm" novalidate>
           <div class="field">
             <label class="field-label" for="nameInput">Tên quán / Món ngon</label>
-            <input
-              id="nameInput"
-              class="soft-input"
-              type="text"
-              placeholder="VD: Bánh mì chảo Cô Ba"
-              maxlength="120"
-              required
-            />
+            <div class="autocomplete-wrap">
+              <input
+                id="nameInput"
+                class="soft-input"
+                type="text"
+                placeholder="Gõ tên quán để gợi ý (VD: Phở Hòa, Phúc Long...)"
+                maxlength="120"
+                autocomplete="off"
+                required
+              />
+              <div id="nameSuggestions" class="suggestions-menu hidden" role="listbox"></div>
+            </div>
           </div>
 
           <div class="field">
@@ -290,6 +294,6 @@
       </div>
     </div>
 
-    <script type="module" src="./app.js?v=6"></script>
+    <script type="module" src="./app.js?v=7"></script>
   </body>
 </html>

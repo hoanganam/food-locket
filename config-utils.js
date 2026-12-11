@@ -1,4 +1,8 @@
-import { matchDistrictFromText, VALID_DISTRICT_VALUES } from './districts.js';
+import {
+  matchDistrictFromText,
+  resolveDistrictFromGeocode,
+  VALID_DISTRICT_VALUES,
+} from './districts.js';
 
 const CONFIG_KEYS = [
   'apiKey',
@@ -275,5 +279,73 @@ export function canDeleteComment(comment, { isLive, currentUid }) {
   if (!isLive) return true;
   return Boolean(currentUid && comment.ownerUid && comment.ownerUid === currentUid);
 }
+
+function normalizeSuggestionKey(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/** Convert an OpenStreetMap Photon GeoJSON feature into a Food Locket place suggestion. */
+export function formatPhotonSuggestion(feature) {
+  const p = feature?.properties || {};
+  const coords = feature?.geometry?.coordinates;
+  const name = String(p.name || '').trim();
+  if (!name || !Array.isArray(coords) || coords.length < 2) return null;
+
+  const lng = Number(coords[0]);
+  const lat = Number(coords[1]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+  const street = [p.housenumber, p.street].filter(Boolean).join(' ').trim();
+  const ward = String(p.district || p.locality || '').trim();
+  const address = [street, ward].filter(Boolean).join(', ') || String(p.city || '').trim();
+
+  const district = resolveDistrictFromGeocode({
+    address: {
+      suburb: p.district || '',
+      quarter: p.locality || '',
+      city: p.city || 'Thành phố Hồ Chí Minh',
+      'ISO3166-2-lvl4': 'VN-SG',
+    },
+    displayName: [street, ward, p.city].filter(Boolean).join(', '),
+    lat,
+    lng,
+  });
+
+  const subtitle = [address, district && district !== 'Khu vực khác' ? district : '']
+    .filter(Boolean)
+    .join(' · ');
+
+  return {
+    name,
+    address: address || district || 'TP. Hồ Chí Minh',
+    district: district || '',
+    lat: Number(lat.toFixed(6)),
+    lng: Number(lng.toFixed(6)),
+    subtitle,
+    source: 'map',
+  };
+}
+
+/** Deduplicate place suggestions by normalized name + address. */
+export function dedupePlaceSuggestions(items, limit = 6) {
+  const seen = new Set();
+  const out = [];
+  for (const item of items || []) {
+    if (!item || !item.name) continue;
+    const key = `${normalizeSuggestionKey(item.name)}|${normalizeSuggestionKey(item.address)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 
 

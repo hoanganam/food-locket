@@ -2,15 +2,17 @@ import {
   buildGoogleMapsUrl,
   canDeleteComment,
   canManageSpot,
+  dedupePlaceSuggestions,
+  formatPhotonSuggestion,
   getSpotPhotos,
   isValidFirebaseConfig,
   MAX_PHOTOS_PER_SPOT,
   sanitizeAvatarData,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=6';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=6';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=6';
+} from './config-utils.js?v=7';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=7';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=7';
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';
@@ -108,6 +110,7 @@ const el = {
   photoMeta: document.getElementById('photoMeta'),
   spotForm: document.getElementById('spotForm'),
   nameInput: document.getElementById('nameInput'),
+  nameSuggestions: document.getElementById('nameSuggestions'),
   addressInput: document.getElementById('addressInput'),
   locateBtn: document.getElementById('locateBtn'),
   gpsPinBadge: document.getElementById('gpsPinBadge'),
@@ -1115,6 +1118,7 @@ function openEditModal(spot) {
 }
 
 function resetCaptureForm() {
+  hidePlaceSuggestions();
   state.editingSpotId = null;
   state.photos = [];
   state.activePhotoIdx = 0;
@@ -1277,6 +1281,184 @@ async function handleFilesSelected(fileList, { replace = false } = {}) {
     el.cameraInput.value = '';
     el.galleryInput.value = '';
   }
+}
+
+const FOOD_OSM_TAGS = [
+  'amenity:restaurant',
+  'amenity:cafe',
+  'amenity:fast_food',
+  'amenity:food_court',
+  'amenity:bar',
+  'amenity:pub',
+  'amenity:ice_cream',
+  'shop:bakery',
+  'shop:coffee',
+  'shop:tea',
+  'shop:seafood',
+  'shop:pastry',
+  'shop:beverages',
+];
+
+let suggestTimer = null;
+let suggestAbort = null;
+
+function hidePlaceSuggestions() {
+  clearTimeout(suggestTimer);
+  if (suggestAbort) {
+    suggestAbort.abort();
+    suggestAbort = null;
+  }
+  el.nameSuggestions.classList.add('hidden');
+  el.nameSuggestions.replaceChildren();
+}
+
+function applyPlaceSuggestion(item) {
+  hidePlaceSuggestions();
+  el.nameInput.value = item.name;
+  if (item.address) el.addressInput.value = item.address;
+  if (item.lat != null && item.lng != null) {
+    setCoords({ lat: item.lat, lng: item.lng });
+  }
+  if (item.district) {
+    setFormDistrict(item.district, { scrollIntoView: true });
+    showToast(`Đã điền địa chỉ & ${item.district}`, 'success');
+  } else {
+    showToast('Đã điền địa chỉ quán', 'success');
+  }
+}
+
+function renderPlaceSuggestions(items, { loading = false } = {}) {
+  el.nameSuggestions.replaceChildren();
+
+  if (loading && !items.length) {
+    const row = document.createElement('div');
+    row.className = 'suggestion-loading';
+    const spin = document.createElement('span');
+    spin.className = 'spinner';
+    const txt = document.createElement('span');
+    txt.textContent = 'Đang tải gợi ý quán...';
+    row.appendChild(spin);
+    row.appendChild(txt);
+    el.nameSuggestions.appendChild(row);
+    el.nameSuggestions.classList.remove('hidden');
+    return;
+  }
+
+  if (!items.length) {
+    el.nameSuggestions.classList.add('hidden');
+    return;
+  }
+
+  for (const item of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'suggestion-item';
+    btn.setAttribute('role', 'option');
+    btn.addEventListener('click', () => applyPlaceSuggestion(item));
+
+    const pin = document.createElement('span');
+    pin.className = 'suggestion-pin';
+    pin.textContent = item.source === 'group' ? '🍜' : '📍';
+
+    const body = document.createElement('div');
+    body.className = 'suggestion-body';
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'suggestion-name';
+    nameEl.textContent = item.name;
+
+    const subEl = document.createElement('div');
+    subEl.className = 'suggestion-sub';
+    subEl.textContent = item.subtitle || item.address;
+
+    body.appendChild(nameEl);
+    body.appendChild(subEl);
+    btn.appendChild(pin);
+    btn.appendChild(body);
+
+    if (item.source === 'group') {
+      const tag = document.createElement('span');
+      tag.className = 'suggestion-tag';
+      tag.textContent = 'Nhóm';
+      btn.appendChild(tag);
+    }
+
+    el.nameSuggestions.appendChild(btn);
+  }
+
+  el.nameSuggestions.classList.remove('hidden');
+}
+
+function getLocalSpotSuggestions(queryLower) {
+  return state.spots
+    .filter((s) => s.name.toLowerCase().includes(queryLower))
+    .slice(0, 2)
+    .map((s) => ({
+      name: s.name,
+      address: s.address,
+      district: s.district,
+      lat: s.lat,
+      lng: s.lng,
+      subtitle: [s.address, s.district].filter(Boolean).join(' · '),
+      source: 'group',
+    }));
+}
+
+async function fetchPhotonSuggestions(queryText, signal) {
+  const biasLat = state.coords?.lat ?? 10.7769;
+  const biasLng = state.coords?.lng ?? 106.7009;
+  const base =
+    `https://photon.komoot.io/api/?q=${encodeURIComponent(queryText)}` +
+    `&lat=${biasLat}&lon=${biasLng}&limit=6&bbox=106.35,10.35,107.02,11.16`;
+  const tagParams = FOOD_OSM_TAGS.map((t) => `&osm_tag=${encodeURIComponent(t)}`).join('');
+
+  const resp = await fetch(`${base}${tagParams}`, { signal });
+  if (!resp.ok) return [];
+  const data = await resp.json();
+  let items = (data.features || []).map(formatPhotonSuggestion).filter(Boolean);
+
+  // Fallback without food tag if user searches a mall/street/niche place
+  if (!items.length) {
+    const fallbackResp = await fetch(base, { signal });
+    if (fallbackResp.ok) {
+      const fbData = await fallbackResp.json();
+      items = (fbData.features || []).map(formatPhotonSuggestion).filter(Boolean);
+    }
+  }
+  return items;
+}
+
+function handleNameInputChanged() {
+  const queryText = el.nameInput.value.trim();
+  clearTimeout(suggestTimer);
+  if (suggestAbort) {
+    suggestAbort.abort();
+    suggestAbort = null;
+  }
+
+  if (queryText.length < 2) {
+    el.nameSuggestions.classList.add('hidden');
+    el.nameSuggestions.replaceChildren();
+    return;
+  }
+
+  const localItems = getLocalSpotSuggestions(queryText.toLowerCase());
+  renderPlaceSuggestions(localItems, { loading: true });
+
+  suggestTimer = setTimeout(async () => {
+    const controller = new AbortController();
+    suggestAbort = controller;
+    try {
+      const remoteItems = await fetchPhotonSuggestions(queryText, controller.signal);
+      if (controller.signal.aborted) return;
+      const merged = dedupePlaceSuggestions([...localItems, ...remoteItems], 6);
+      renderPlaceSuggestions(merged, { loading: false });
+    } catch {
+      if (!controller.signal.aborted) {
+        renderPlaceSuggestions(localItems, { loading: false });
+      }
+    }
+  }, 280);
 }
 
 async function fillCurrentLocation() {
@@ -1584,9 +1766,23 @@ function wireEvents() {
   });
 
   // Capture Sheet
-  el.closeCaptureBtn.addEventListener('click', () => el.captureModal.classList.add('hidden'));
+  el.closeCaptureBtn.addEventListener('click', () => {
+    hidePlaceSuggestions();
+    el.captureModal.classList.add('hidden');
+  });
   el.captureModal.addEventListener('click', (e) => {
-    if (e.target === el.captureModal) el.captureModal.classList.add('hidden');
+    if (e.target === el.captureModal) {
+      hidePlaceSuggestions();
+      el.captureModal.classList.add('hidden');
+      return;
+    }
+    if (!e.target.closest('.autocomplete-wrap')) {
+      hidePlaceSuggestions();
+    }
+  });
+  el.nameInput.addEventListener('input', handleNameInputChanged);
+  el.nameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hidePlaceSuggestions();
   });
   el.captureBox.addEventListener('click', (e) => {
     if (e.target === el.retakeBtn) return;
