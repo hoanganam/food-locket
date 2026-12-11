@@ -5,6 +5,7 @@ import {
   canManageSpot,
   dedupePlaceSuggestions,
   formatPhotonSuggestion,
+  getCommentPhotoPreview,
   getSpotPhotos,
   isValidFirebaseConfig,
   MAX_PHOTOS_PER_SPOT,
@@ -12,9 +13,9 @@ import {
   sanitizeAvatarData,
   validateCommentInput,
   validateSpotInput,
-} from './config-utils.js?v=12';
-import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=12';
-import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=12';
+} from './config-utils.js?v=13';
+import { DISTRICTS, matchDistrictFromText, resolveDistrictFromGeocode } from './districts.js?v=13';
+import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=13';
 
 const STORAGE_DEMO_SPOTS_KEY = 'food_locket_demo_spots_v1';
 const STORAGE_DEMO_COMMENTS_KEY = 'food_locket_demo_comments_v1';
@@ -863,7 +864,39 @@ function buildPostCard(spot) {
   head.appendChild(authorWrap);
   head.appendChild(moreBtn);
 
+  const spotComments = state.commentsBySpot.get(spot.id) || [];
   const { frameEl: photoFrame, dotsEl: photoDots } = buildPhotoGallery(spot);
+  const commentPhotos = getCommentPhotoPreview(spotComments, 3);
+  if (commentPhotos.total > 0) {
+    const overlay = document.createElement('button');
+    overlay.type = 'button';
+    overlay.className = `comment-photo-overlay ${commentPhotos.items.length > 1 ? 'multi' : ''}`;
+    overlay.setAttribute('aria-label', `Xem ${commentPhotos.total} ảnh trong bình luận`);
+
+    commentPhotos.items.forEach((c, idx) => {
+      const thumb = document.createElement('span');
+      thumb.className = 'comment-overlay-thumb';
+      const img = document.createElement('img');
+      img.src = c.photoData;
+      img.alt = `Ảnh bình luận từ ${resolveAuthorInfo(c).name || 'bạn bè'}`;
+      img.loading = 'lazy';
+      thumb.appendChild(img);
+
+      if (commentPhotos.extraCount > 0 && idx === commentPhotos.items.length - 1) {
+        const more = document.createElement('span');
+        more.className = 'comment-overlay-more';
+        more.textContent = `+${commentPhotos.extraCount}`;
+        thumb.appendChild(more);
+      }
+      overlay.appendChild(thumb);
+    });
+
+    overlay.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openCommentsModal(spot);
+    });
+    photoFrame.appendChild(overlay);
+  }
 
   const actions = document.createElement('div');
   actions.className = 'post-actions';
@@ -885,7 +918,6 @@ function buildPostCard(spot) {
     renderFeed();
   });
 
-  const spotComments = state.commentsBySpot.get(spot.id) || [];
   const commentBtn = document.createElement('button');
   commentBtn.type = 'button';
   commentBtn.className = 'action-btn';

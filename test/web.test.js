@@ -11,6 +11,7 @@ import {
   dedupePlaceSuggestions,
   encodeConfigHash,
   formatPhotonSuggestion,
+  getCommentPhotoPreview,
   getSpotPhotos,
   isValidFirebaseConfig,
   normalizePin,
@@ -288,6 +289,26 @@ test('validateCommentInput and canDeleteComment enforce validation and ownership
   assert.equal(canDeleteComment({ ownerUid: 'u1' }, { isLive: true, currentUid: 'u2' }), false);
   assert.equal(canDeleteComment({ ownerUid: '' }, { isLive: true, currentUid: 'u1' }), false);
   assert.equal(canDeleteComment({ ownerUid: 'demo' }, { isLive: false, currentUid: '' }), true);
+
+  // Feed corner preview: max 3 newest comment photos + extra count
+  const emptyPreview = getCommentPhotoPreview([{ text: 'Ngon quá' }]);
+  assert.deepEqual(emptyPreview, { items: [], total: 0, extraCount: 0 });
+
+  const fivePhotoComments = [
+    { id: 'c1', text: 'text only' },
+    { id: 'c2', photoData: 'data:image/jpeg;base64,p1' },
+    { id: 'c3', photoData: 'data:image/jpeg;base64,p2' },
+    { id: 'c4', photoData: 'data:image/jpeg;base64,p3' },
+    { id: 'c5', photoData: 'data:image/jpeg;base64,p4' },
+    { id: 'c6', photoData: 'data:image/jpeg;base64,p5' },
+  ];
+  const preview = getCommentPhotoPreview(fivePhotoComments, 3);
+  assert.equal(preview.total, 5);
+  assert.equal(preview.extraCount, 2);
+  assert.deepEqual(
+    preview.items.map((c) => c.id),
+    ['c6', 'c5', 'c4']
+  );
 });
 
 test('formatPhotonSuggestion and dedupePlaceSuggestions normalize places and auto-resolve TP.HCM districts', () => {

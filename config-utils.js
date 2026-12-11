@@ -330,6 +330,20 @@ export function canDeleteComment(comment, { isLive, currentUid }) {
   return Boolean(currentUid && comment.ownerUid && comment.ownerUid === currentUid);
 }
 
+/** Pick up to maxCount (default 3) latest comment photos for the feed corner preview. */
+export function getCommentPhotoPreview(comments, maxCount = 3) {
+  const withPhotos = (Array.isArray(comments) ? comments : []).filter(
+    (c) => typeof c?.photoData === 'string' && c.photoData.startsWith('data:image/')
+  );
+  const limit = Math.max(1, Number(maxCount) || 3);
+  const items = withPhotos.slice(-limit).reverse();
+  return {
+    items,
+    total: withPhotos.length,
+    extraCount: Math.max(0, withPhotos.length - limit),
+  };
+}
+
 function normalizeSuggestionKey(text) {
   return String(text || '')
     .toLowerCase()
