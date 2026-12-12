@@ -248,7 +248,7 @@ export class PushHub extends DurableObject {
         method: 'POST',
         headers: request.headers,
         body: request.body,
-        redirect: 'error',
+        redirect: 'manual',
         signal: AbortSignal.timeout(5000),
       });
       status = response.status;
@@ -263,7 +263,7 @@ export class PushHub extends DurableObject {
       this.sql.exec('UPDATE deliveries SET attempts = attempts + 1, due = ? WHERE id = ?',
         now + Math.min(60, 2 ** job.attempts) * minute, job.id);
     } else {
-      if (status >= 400) console.warn('Push service rejected a delivery', status);
+      if (status >= 300) console.warn('Push service rejected a delivery', status);
       this.sql.exec('DELETE FROM deliveries WHERE id = ?', job.id);
     }
   }
