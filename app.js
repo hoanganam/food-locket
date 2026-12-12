@@ -27,6 +27,7 @@ import {
 } from './config-utils.js?v=30';
 import { DISTRICTS, matchDistrictFromText, nearestDistrictByCoords } from './districts.js?v=30';
 import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=27';
+import { createPostPushSettings } from './post-push.js?v=31';
 
 const DEFAULT_APP_ICON_URL = './icon-180.png?v=27';
 const TOPBAR_NOTIF_ROTATE_MS = 700;
@@ -103,6 +104,7 @@ const state = {
   isLoadingComments: true,
   isLoadingNotifs: false,
   spots: [],
+  confirmedPostAt: 0,
   comments: [],
   commentsBySpot: new Map(),
   notifications: [],
@@ -223,6 +225,8 @@ const el = {
   pinConfirmBtn: document.getElementById('pinConfirmBtn'),
   pinError: document.getElementById('pinError'),
   profileModal: document.getElementById('profileModal'),
+  postPushBtn: document.getElementById('postPushBtn'),
+  postPushStatus: document.getElementById('postPushStatus'),
   closeProfileBtn: document.getElementById('closeProfileBtn'),
   profileAvatarPreviewBtn: document.getElementById('profileAvatarPreviewBtn'),
   profileAvatarInitial: document.getElementById('profileAvatarInitial'),
@@ -465,6 +469,7 @@ function setAccountPin(rawPin) {
   state.pinRevealed = false;
   updateProfilePinUi();
   subscribeNotifications();
+  postPushSettings.refresh();
 }
 
 function updateProfilePinUi() {
@@ -618,6 +623,13 @@ function rebuildCommentsIndex() {
     map.get(c.spotId).push(c);
   }
   state.commentsBySpot = map;
+}
+
+function markPostNotificationsViewed() {
+  if (document.visibilityState === 'visible' && el.profileModal.classList.contains('hidden') &&
+      state.activeTab === 'feed' && !state.onlyLiked && !state.districtFilter) {
+    postPushSettings.markFeedViewed(state.confirmedPostAt);
+  }
 }
 
 function switchTab(tab) {
@@ -2416,6 +2428,7 @@ function renderAll() {
   renderStoryStrip();
   if (state.activeTab === 'feed') renderFeed();
   else renderDistrictBoard();
+  markPostNotificationsViewed();
   if (state.activeCommentSpotId && !el.commentsModal.classList.contains('hidden')) {
     renderCommentsModal();
   }
@@ -3286,6 +3299,7 @@ async function connectBackend() {
 
     state.authUnsubscribe = authMod.onAuthStateChanged(auth, (user) => {
       state.currentUid = user?.uid || '';
+      postPushSettings.refresh();
       renderAll();
     });
 
@@ -3353,7 +3367,11 @@ async function connectBackend() {
         state.isLoadingSpots = false;
         state.spots = snapshot.docs.map((docSnap) => {
           const d = docSnap.data();
-          const ts = d.createdAt?.toMillis ? d.createdAt.toMillis() : Date.now();
+          const confirmedAt = d.createdAt?.toMillis?.();
+          if (confirmedAt && !docSnap.metadata.hasPendingWrites) {
+            state.confirmedPostAt = Math.max(state.confirmedPostAt, confirmedAt);
+          }
+          const ts = confirmedAt || Date.now();
           return {
             id: docSnap.id,
             name: d.name || '',
@@ -3485,24 +3503,18 @@ function wireEvents() {
   el.dockFeedBtn.addEventListener('click', () => switchTab('feed'));
   el.dockExploreBtn.addEventListener('click', () => switchTab('explore'));
   el.dockAddBtn.addEventListener('click', openCaptureModal);
-  el.dockProfileBtn.addEventListener('click', () => {
-    if (!state.accountPin) {
-      openPinModal(() => {
-        el.authorInput.value = getAuthorName();
-        updateProfilePinUi();
-        el.savedFilterLabel.textContent = state.onlyLiked
-          ? 'Đang xem quán đã thả tim (bấm để tắt)'
-          : `Xem các quán đã thả tim (${state.likedIds.size})`;
-        el.profileModal.classList.remove('hidden');
-      });
-      return;
-    }
+  const openProfile = () => {
     el.authorInput.value = getAuthorName();
     updateProfilePinUi();
     el.savedFilterLabel.textContent = state.onlyLiked
       ? 'Đang xem quán đã thả tim (bấm để tắt)'
       : `Xem các quán đã thả tim (${state.likedIds.size})`;
     el.profileModal.classList.remove('hidden');
+    postPushSettings.refresh();
+  };
+  el.dockProfileBtn.addEventListener('click', () => {
+    if (state.accountPin) openProfile();
+    else openPinModal(openProfile);
   });
 
   el.searchInput.addEventListener('input', (e) => {
@@ -3713,9 +3725,13 @@ function wireEvents() {
   el.pinConfirmBtn.addEventListener('click', handlePinConfirm);
 
   // Profile & Settings
-  el.closeProfileBtn.addEventListener('click', () => el.profileModal.classList.add('hidden'));
+  const closeProfile = () => {
+    el.profileModal.classList.add('hidden');
+    markPostNotificationsViewed();
+  };
+  el.closeProfileBtn.addEventListener('click', closeProfile);
   el.profileModal.addEventListener('click', (e) => {
-    if (e.target === el.profileModal) el.profileModal.classList.add('hidden');
+    if (e.target === el.profileModal) closeProfile();
   });
   el.profileAvatarPreviewBtn.addEventListener('click', () => el.avatarInput.click());
   el.changeAvatarBtn.addEventListener('click', () => el.avatarInput.click());
@@ -3926,6 +3942,27 @@ function wireEvents() {
 }
 
 // Init
+const postPushSettings = createPostPushSettings({
+  button: el.postPushBtn,
+  status: el.postPushStatus,
+  getUser: () => {
+    const user = state.auth?.currentUser;
+    return state.accountPin && user && !user.isAnonymous ? user : null;
+  },
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    postPushSettings.refresh();
+    markPostNotificationsViewed();
+  }
+});
+navigator.serviceWorker?.addEventListener('message', event => {
+  if (event.data?.type !== 'food-locket-open-feed') return;
+  el.profileModal.classList.add('hidden');
+  state.districtFilter = '';
+  state.onlyLiked = false;
+  switchTab('feed');
+});
 updateAvatarBadge();
 renderDistrictOptions();
 wireEvents();

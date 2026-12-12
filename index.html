@@ -20,7 +20,7 @@
     <link rel="manifest" href="./manifest.json?v=27" />
     <link id="appFavicon" rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=27" />
     <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=27" />
-    <link rel="stylesheet" href="./styles.css?v=30" />
+    <link rel="stylesheet" href="./styles.css?v=31" />
   </head>
   <body>
     <main class="app">
@@ -403,6 +403,14 @@
           </div>
         </div>
 
+        <section class="field profile-notifications" aria-labelledby="postPushHeading">
+          <h3 id="postPushHeading">Thông báo bài mới</h3>
+          <p id="postPushStatus" role="status">Đang kiểm tra thông báo…</p>
+          <button id="postPushBtn" class="sheet-menu-btn" type="button" aria-describedby="postPushStatus" disabled>
+            Bật thông báo
+          </button>
+        </section>
+
         <div class="sheet-menu">
           <button id="copyLinkMenuBtn" class="sheet-menu-btn" type="button">
             <span>Copy link gửi bạn bè</span>
@@ -496,6 +504,6 @@
       <img id="lightboxImg" class="lightbox-img" alt="Xem ảnh lớn" />
     </div>
 
-    <script type="module" src="./app.js?v=30"></script>
+    <script type="module" src="./app.js?v=31"></script>
   </body>
 </html>

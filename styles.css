@@ -1828,6 +1828,28 @@ body.toast-open #topbarNotifPill {
   font-weight: 600;
 }
 
+.profile-notifications {
+  padding-block: 12px;
+  border-block: 1px solid var(--surface);
+}
+
+.profile-notifications h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.profile-notifications p {
+  margin: 0 0 10px;
+  color: var(--muted-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.profile-notifications button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* Action sheet menu list */
 .sheet-menu {
   display: flex;

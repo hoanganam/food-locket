@@ -1,0 +1,18 @@
+{
+  "name": "food-locket-push",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "APP_ORIGIN": "https://hoanganam.github.io",
+    "FIREBASE_PROJECT": "food-locket",
+    "VAPID_SUBJECT": "https://hoanganam.github.io/food-locket/"
+  },
+  "triggers": { "crons": ["* * * * *"] },
+  "durable_objects": {
+    "bindings": [{ "name": "PUSH_HUB", "class_name": "PushHub" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PushHub"] }]
+}
