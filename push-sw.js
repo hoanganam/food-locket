@@ -1,4 +1,5 @@
 const maxUnread = 999;
+const momentLifetime = 24 * 60 * 60 * 1000;
 let pendingBadgeUpdate = Promise.resolve();
 let database;
 
@@ -65,22 +66,29 @@ self.addEventListener('push', event => {
   }
   event.waitUntil(queueUpdate(async () => {
     const count = await updateUnread(current => {
-      const unread = new Map(current.posts.map(post => [post.id, post]));
+      const now = Date.now();
+      const unread = new Map(current.posts.filter(post => !post.moment || post.at + momentLifetime > now)
+        .map(post => [post.id, post]));
       for (const post of posts) {
-        if (post.test === true || post.at > current.through) unread.set(post.id, post);
+        const through = post.moment ? current.momentsThrough || 0 : current.through;
+        if (post.test === true || (post.at > through && (!post.moment || post.at + momentLifetime > now))) {
+          unread.set(post.id, post);
+        }
       }
-      return { through: current.through, posts: [...unread.values()].sort((a, b) => a.at - b.at).slice(-maxUnread) };
+      return { ...current, posts: [...unread.values()].sort((a, b) => a.at - b.at).slice(-maxUnread) };
     }).catch(() => posts.length || null);
     const tag = posts.length ? 'food-locket-post-' + posts.at(-1).id : 'food-locket-post';
     const test = posts[0]?.test === true;
+    const moment = posts[0]?.moment === true ? posts[0].id : null;
     const at = posts.reduce((newest, post) => Math.max(newest, post.at), 0);
     await Promise.all([
       self.registration.showNotification('Food Locket', {
         body: test
           ? 'Thông báo thử. Kiểm tra số đỏ trên biểu tượng Food Locket ở Màn hình chính.'
-          : posts.length > 1 ? 'Bạn bè vừa đăng ' + posts.length + ' bài mới.' : 'Bạn bè vừa đăng bài mới.',
+          : moment ? 'Bạn bè vừa đăng một Tin 24h.'
+            : posts.length > 1 ? 'Bạn bè vừa đăng ' + posts.length + ' bài mới.' : 'Bạn bè vừa đăng bài mới.',
         icon: new URL('icon-180.png', self.registration.scope).href,
-        data: { at, test },
+        data: { at, test, moment },
         tag,
       }),
       count === null ? Promise.resolve() : setBadge(count),
@@ -91,22 +99,29 @@ self.addEventListener('push', event => {
 self.addEventListener('message', event => {
   const type = event.data?.type;
   const reset = type === 'food-locket-reset-badge';
+  const moments = type === 'food-locket-moments-viewed';
   const through = event.data?.through;
-  if (!reset && (type !== 'food-locket-feed-viewed' || !Number.isFinite(through) || through < 0)) return;
+  if (!reset && ((!moments && type !== 'food-locket-feed-viewed') || !Number.isFinite(through) || through < 0)) return;
   event.waitUntil(queueUpdate(async () => {
     const count = await updateUnread(current => {
-      const readThrough = reset ? Date.now() : Math.max(current.through, through);
+      const now = Date.now();
+      const readThrough = reset ? now : moments ? current.through : Math.max(current.through, through);
+      const momentsThrough = reset ? now : Math.max(current.momentsThrough || 0, moments ? through : 0);
       return {
         through: readThrough,
-        posts: reset ? [] : current.posts.filter(post => !post.test && post.at > readThrough),
+        momentsThrough,
+        posts: reset ? [] : current.posts.filter(post => post.moment
+          ? post.at > momentsThrough && post.at + momentLifetime > now
+          : moments || (!post.test && post.at > readThrough)),
       };
     });
     await setBadge(count);
     const notifications = await self.registration.getNotifications();
     for (const notification of notifications) {
-      if (notification.tag.startsWith('food-locket-post') && (reset || notification.data?.test || notification.data?.at <= through)) {
-        notification.close();
-      }
+      if (!notification.tag.startsWith('food-locket-post')) continue;
+      const data = notification.data;
+      const read = moments === Boolean(data?.moment) && (data?.test || data?.at <= through);
+      if (reset || read) notification.close();
     }
   }));
 });
@@ -115,13 +130,19 @@ self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
     const scope = self.registration.scope;
+    const moment = event.notification.data?.moment;
+    const message = moment
+      ? { type: 'food-locket-open-moment', id: moment }
+      : { type: 'food-locket-open-feed' };
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const existing = windows.find(client => client.url.startsWith(scope));
     if (existing) {
       await existing.focus();
-      existing.postMessage({ type: 'food-locket-open-feed' });
+      existing.postMessage(message);
     } else {
-      await self.clients.openWindow(scope);
+      const target = new URL(scope);
+      if (moment) target.searchParams.set('moment', moment);
+      await self.clients.openWindow(target.href);
     }
   })());
 });

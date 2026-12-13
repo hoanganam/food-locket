@@ -20,7 +20,7 @@
     <link rel="manifest" href="./manifest.json?v=27" />
     <link id="appFavicon" rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=27" />
     <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=27" />
-    <link rel="stylesheet" href="./styles.css?v=32" />
+    <link rel="stylesheet" href="./styles.css?v=34" />
   </head>
   <body>
     <main class="app">
@@ -64,6 +64,22 @@
       <!-- HORIZONTAL OVAL STORY / DISTRICT STRIP -->
       <section id="storyStrip" class="story-strip" aria-label="Lọc nhanh theo quận"></section>
 
+      <section id="momentsSection" class="moments-section" aria-labelledby="momentsTitle">
+        <div class="moments-heading">
+          <div>
+            <h2 id="momentsTitle">Khoảnh khắc</h2>
+            <p data-moment-summary></p>
+          </div>
+          <span class="moments-time">24 giờ</span>
+        </div>
+        <div class="moments-collage hidden" data-moment-collage></div>
+        <p class="moments-caption hidden" data-moment-caption></p>
+        <div class="moments-actions">
+          <button class="subtle-btn hidden" type="button" data-moment-browse>Xem tất cả ảnh</button>
+          <button class="primary-pill-btn" type="button" data-moment-new>+ Tin 24h</button>
+        </div>
+      </section>
+
       <!-- ACTIVE FILTER BAR -->
       <div id="activeFilterRow" class="active-filter-row hidden">
         <span id="activeFilterLabel" class="active-filter-tag"></span>
@@ -73,6 +89,10 @@
       <!-- VIEW 1: FEED -->
       <section id="feedView" class="feed-section">
         <div id="feedList" class="feed-list"></div>
+        <div id="feedPager" class="feed-pager hidden">
+          <p id="feedPageStatus" role="status"></p>
+          <button id="feedMoreBtn" class="subtle-btn" type="button">Tải thêm bài</button>
+        </div>
       </section>
 
       <!-- VIEW 2: EXPLORE BY DISTRICT & SEARCH -->
@@ -132,6 +152,51 @@
     <input id="pinAvatarInput" type="file" accept="image/*" hidden />
     <input id="commentPhotoInput" type="file" accept="image/*" hidden />
 
+    <dialog id="momentComposer" class="moment-dialog" aria-labelledby="momentComposerTitle">
+      <form data-moment-form>
+        <div class="modal-head">
+          <h2 id="momentComposerTitle" class="modal-title">Tin 24h</h2>
+          <button class="close-btn" type="button" data-moment-close aria-label="Đóng soạn tin">✕</button>
+        </div>
+        <video class="moment-camera hidden" data-moment-video autoplay muted playsinline aria-label="Camera trực tiếp"></video>
+        <div class="moment-photo-list hidden" data-moment-draft></div>
+        <input data-moment-library type="file" accept="image/*" multiple hidden />
+        <input data-moment-native-camera type="file" accept="image/*" capture="environment" hidden />
+        <div class="moment-camera-actions">
+          <button class="subtle-btn" type="button" data-moment-camera>Chụp trực tiếp</button>
+          <button class="primary-pill-btn hidden" type="button" data-moment-snapshot disabled>Chụp ảnh</button>
+          <button class="subtle-btn" type="button" data-moment-choose>Chọn ảnh</button>
+          <button class="subtle-btn hidden" type="button" data-moment-native>Mở camera máy</button>
+        </div>
+        <div class="field">
+          <label class="field-label" for="momentStatus">Status (không bắt buộc)</label>
+          <textarea id="momentStatus" class="soft-input" data-moment-status maxlength="160" rows="2" placeholder="Thêm vài dòng nếu muốn…"></textarea>
+        </div>
+        <p class="moment-form-message" data-moment-message role="status"></p>
+        <button class="submit-pill" type="submit" data-moment-submit disabled>Đăng tin</button>
+      </form>
+    </dialog>
+
+    <dialog id="momentViewer" class="moment-dialog moment-viewer" aria-labelledby="momentViewerTitle">
+      <div class="modal-head">
+        <div>
+          <h2 id="momentViewerTitle" class="modal-title">Tin 24h</h2>
+          <p data-moment-view-time></p>
+        </div>
+        <button class="close-btn" type="button" data-moment-close aria-label="Đóng xem tin">✕</button>
+      </div>
+      <div class="moment-view-photo" data-moment-view-gesture>
+        <img data-moment-view-image alt="" />
+        <p data-moment-view-message role="status"></p>
+      </div>
+      <p class="moments-caption hidden" data-moment-view-status></p>
+      <div class="moment-view-controls">
+        <button class="subtle-btn" type="button" data-moment-prev aria-label="Ảnh trước">←</button>
+        <span data-moment-view-count aria-live="polite"></span>
+        <button class="subtle-btn" type="button" data-moment-next aria-label="Ảnh tiếp theo">→</button>
+      </div>
+    </dialog>
+
     <!-- CAPTURE / EDIT MODAL SHEET -->
     <div id="captureModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
       <div class="modal-sheet">
@@ -150,16 +215,23 @@
               </svg>
             </div>
             <div class="capture-label">Chụp ảnh quán / món ăn</div>
-            <div class="capture-hint">Chạm để mở thẳng camera điện thoại</div>
+            <div class="capture-hint">Chạm để chụp trực tiếp trong Food Locket</div>
           </div>
+          <video id="spotLiveVideo" class="spot-live-video hidden" autoplay muted playsinline aria-label="Camera trực tiếp"></video>
           <img id="previewImg" class="capture-preview hidden" alt="Ảnh xem trước" />
           <button id="retakeBtn" class="retake-btn hidden" type="button">Chụp lại</button>
         </div>
 
+        <div id="spotLiveControls" class="moment-camera-actions hidden">
+          <button id="spotLiveTake" class="primary-pill-btn" type="button" disabled>Chụp ảnh</button>
+          <button id="spotLiveStop" class="subtle-btn" type="button">Tắt camera</button>
+        </div>
+        <p id="spotLiveMessage" class="moment-form-message" role="status"></p>
+        <button id="spotLiveNative" class="subtle-btn hidden" type="button">Mở camera máy</button>
         <div id="photoThumbStrip" class="photo-thumb-strip hidden"></div>
 
         <div class="photo-bar">
-          <button id="pickGalleryBtn" class="subtle-btn" type="button">Chọn nhiều ảnh từ thư viện</button>
+          <button id="pickGalleryBtn" class="subtle-btn" type="button">Tải ảnh lên</button>
           <span id="photoMeta" class="photo-meta">Tối đa 4 ảnh</span>
         </div>
 
@@ -409,9 +481,6 @@
           <button id="postPushBtn" class="sheet-menu-btn" type="button" aria-describedby="postPushStatus" disabled>
             Bật thông báo
           </button>
-          <button id="postPushTestBtn" class="sheet-menu-btn" type="button" aria-describedby="postPushStatus" hidden>
-            Gửi thông báo thử
-          </button>
         </section>
 
         <div class="sheet-menu">
@@ -507,6 +576,6 @@
       <img id="lightboxImg" class="lightbox-img" alt="Xem ảnh lớn" />
     </div>
 
-    <script type="module" src="./app.js?v=32"></script>
+    <script type="module" src="./app.js?v=34"></script>
   </body>
 </html>

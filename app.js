@@ -27,10 +27,14 @@ import {
 } from './config-utils.js?v=30';
 import { DISTRICTS, matchDistrictFromText, nearestDistrictByCoords } from './districts.js?v=30';
 import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=27';
-import { createPostPushSettings } from './post-push.js?v=32';
+import { createPostPushSettings } from './post-push.js?v=33';
+import { createMoments } from './moments.js?v=34';
+import { createLiveCamera, snapCameraPhoto } from './live-camera.js?v=34';
 
 const DEFAULT_APP_ICON_URL = './icon-180.png?v=27';
 const TOPBAR_NOTIF_ROTATE_MS = 700;
+const COMMENT_PREVIEW_MS = 2000;
+const COMMENT_PREVIEW_RECENT_MS = 30_000;
 
 const ICON_SVG = {
   check:
@@ -57,6 +61,9 @@ const STORAGE_AVATAR_KEY = 'food_locket_avatar_v1';
 const STORAGE_LIKES_KEY = 'food_locket_likes_v1';
 const STORAGE_RATINGS_KEY = 'food_locket_ratings_v1';
 const FIREBASE_SDK_VERSION = '11.4.0';
+const SPOT_PAGE_SIZE = 6;
+const SPOT_CATALOG_SIZE = 80;
+const initialSharedId = new URL(window.location.href).searchParams.get('post') || '';
 
 const SHORT_DISTRICT = {
   'Quận 1': 'Q.1',
@@ -89,7 +96,11 @@ const state = {
   authApi: null,
   authUnsubscribe: null,
   spotsUnsubscribe: null,
-  commentsUnsubscribe: null,
+  sharedSpotUnsubscribe: null,
+  sharedSpotId: /^[\w-]{1,160}$/.test(initialSharedId) ? initialSharedId : '',
+  sharedSpot: null,
+  commentStatusBySpot: new Map(),
+  commentsById: new Map(),
   profilesUnsubscribe: null,
   notifsUnsubscribe: null,
   notifsSubscribedPin: '',
@@ -101,7 +112,17 @@ const state = {
   profilesByPin: new Map(),
   profilesByUid: new Map(),
   isLoadingSpots: true,
-  isLoadingComments: true,
+  spotCursor: null,
+  spotHeadIds: new Set(),
+  spotPageTask: null,
+  spotCatalogTask: null,
+  spotCatalogRequested: false,
+  hasOlderSpots: false,
+  hasPagedSpots: false,
+  spotHeadError: false,
+  spotPageError: false,
+  feedLimit: SPOT_PAGE_SIZE,
+  notificationSpot: null,
   isLoadingNotifs: false,
   spots: [],
   confirmedPostAt: 0,
@@ -111,6 +132,10 @@ const state = {
   topbarNotifIdx: 0,
   topbarNotifTimer: null,
   topbarNotifWasVisible: false,
+  commentPreview: null,
+  commentPreviewQueue: [],
+  commentPreviewSeen: new Set(),
+  commentPreviewTimer: null,
   activeTab: 'feed',
   districtFilter: '',
   onlyLiked: false,
@@ -150,11 +175,17 @@ const el = {
   notifTopBtn: document.getElementById('notifTopBtn'),
   notifBadge: document.getElementById('notifBadge'),
   storyStrip: document.getElementById('storyStrip'),
+  momentsSection: document.getElementById('momentsSection'),
+  momentComposer: document.getElementById('momentComposer'),
+  momentViewer: document.getElementById('momentViewer'),
   activeFilterRow: document.getElementById('activeFilterRow'),
   activeFilterLabel: document.getElementById('activeFilterLabel'),
   clearFilterBtn: document.getElementById('clearFilterBtn'),
   feedView: document.getElementById('feedView'),
   feedList: document.getElementById('feedList'),
+  feedPager: document.getElementById('feedPager'),
+  feedPageStatus: document.getElementById('feedPageStatus'),
+  feedMoreBtn: document.getElementById('feedMoreBtn'),
   exploreView: document.getElementById('exploreView'),
   searchInput: document.getElementById('searchInput'),
   districtBoard: document.getElementById('districtBoard'),
@@ -174,6 +205,12 @@ const el = {
   captureModalTitle: document.getElementById('captureModalTitle'),
   closeCaptureBtn: document.getElementById('closeCaptureBtn'),
   captureBox: document.getElementById('captureBox'),
+  spotLiveVideo: document.getElementById('spotLiveVideo'),
+  spotLiveControls: document.getElementById('spotLiveControls'),
+  spotLiveTake: document.getElementById('spotLiveTake'),
+  spotLiveStop: document.getElementById('spotLiveStop'),
+  spotLiveMessage: document.getElementById('spotLiveMessage'),
+  spotLiveNative: document.getElementById('spotLiveNative'),
   capturePrompt: document.getElementById('capturePrompt'),
   previewImg: document.getElementById('previewImg'),
   retakeBtn: document.getElementById('retakeBtn'),
@@ -226,7 +263,6 @@ const el = {
   pinError: document.getElementById('pinError'),
   profileModal: document.getElementById('profileModal'),
   postPushBtn: document.getElementById('postPushBtn'),
-  postPushTestBtn: document.getElementById('postPushTestBtn'),
   postPushStatus: document.getElementById('postPushStatus'),
   closeProfileBtn: document.getElementById('closeProfileBtn'),
   profileAvatarPreviewBtn: document.getElementById('profileAvatarPreviewBtn'),
@@ -362,10 +398,15 @@ function showToast(message, variant = 'default', durationMs = 2800) {
   el.toast.appendChild(text);
   el.toast.classList.remove('hidden');
   document.body.classList.toggle('toast-open', !floating);
+  if (!floating && state.commentPreview) {
+    state.commentPreviewQueue.unshift(state.commentPreview.id);
+    stopCommentPreview();
+  }
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     el.toast.classList.add('hidden');
     document.body.classList.remove('toast-open');
+    syncTopbarNotifTicker();
   }, durationMs);
 }
 
@@ -471,6 +512,7 @@ function setAccountPin(rawPin) {
   updateProfilePinUi();
   subscribeNotifications();
   postPushSettings.refresh();
+  moments.checkAccount();
 }
 
 function updateProfilePinUi() {
@@ -597,8 +639,12 @@ function fillAvatarElement(container, item, fallbackLabel) {
   renderAvatarBox(container, avatar, name || fallbackLabel);
 }
 
-function getShareUrl() {
-  return `${window.location.origin}${window.location.pathname}`;
+function getShareUrl(spotId) {
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  if (spotId) url.searchParams.set('post', spotId);
+  return url.href;
 }
 
 function formatRelativeTime(ms) {
@@ -628,25 +674,30 @@ function rebuildCommentsIndex() {
 
 function markPostNotificationsViewed(force = false) {
   if (document.visibilityState === 'visible' && el.profileModal.classList.contains('hidden') &&
-      state.activeTab === 'feed' && !state.onlyLiked && !state.districtFilter) {
+      state.activeTab === 'feed' && !state.sharedSpotId && !state.onlyLiked && !state.districtFilter) {
     postPushSettings.markFeedViewed(state.confirmedPostAt, force);
   }
 }
 
 function switchTab(tab) {
+  const hadSharedSpot = clearSharedSpot();
   state.activeTab = tab;
   const isFeed = tab === 'feed';
   el.feedView.classList.toggle('hidden', !isFeed);
   el.exploreView.classList.toggle('hidden', isFeed);
   el.dockFeedBtn.classList.toggle('active', isFeed);
   el.dockExploreBtn.classList.toggle('active', !isFeed);
-  renderAll();
+  if (hadSharedSpot && state.firestoreApi && !state.spotsUnsubscribe) listenToNewestSpots();
+  else renderAll();
+  if (!isFeed) loadSpotCatalog();
 }
 
 function setDistrictFilter(district) {
   state.onlyLiked = false;
   state.districtFilter = state.districtFilter === district ? '' : district;
-  if (state.activeTab !== 'feed') {
+  state.feedLimit = SPOT_PAGE_SIZE;
+  if (state.districtFilter) loadSpotCatalog();
+  if (state.activeTab !== 'feed' || state.sharedSpotId) {
     switchTab('feed');
   } else {
     renderAll();
@@ -822,6 +873,7 @@ function openEatTodayModal() {
   state.eatTodayItems = rankSpotsForEatToday(state.spots, state.userCoords);
   state.eatTodayIdx = 0;
   el.eatTodayModal.classList.remove('hidden');
+  loadSpotCatalog();
   renderEatTodayModal();
   if (!state.userCoords && state.spots.length > 0) {
     requestUserLocationForEatToday();
@@ -976,6 +1028,11 @@ function openStoryViewerModal() {
   state.storyIdx = 0;
   el.storyViewerModal.classList.remove('hidden');
   renderStoryViewer();
+  loadSpotCatalog().then(() => {
+    if (!el.storyViewerModal.classList.contains('hidden')) {
+      watchSpotComments(state.spots.slice(0, SPOT_CATALOG_SIZE));
+    }
+  });
 }
 
 function closeStoryViewerModal() {
@@ -1050,6 +1107,12 @@ function renderStoryViewer() {
 }
 
 function renderActiveFilterBar() {
+  el.clearFilterBtn.textContent = state.sharedSpotId ? 'Về bảng tin' : 'Xem tất cả';
+  if (state.sharedSpotId) {
+    el.activeFilterLabel.textContent = 'Bài viết được chia sẻ';
+    el.activeFilterRow.classList.remove('hidden');
+    return;
+  }
   if (state.activeTab !== 'feed' || (!state.districtFilter && !state.onlyLiked)) {
     el.activeFilterRow.classList.add('hidden');
     return;
@@ -1063,20 +1126,21 @@ function renderActiveFilterBar() {
 
 async function shareSpot(spot) {
   const shareText = `${spot.name} — ${spot.address} (${spot.district})`;
-  const url = getShareUrl();
+  const url = getShareUrl(spot.id);
   if (navigator.share) {
     try {
       await navigator.share({ title: spot.name, text: shareText, url });
       return;
-    } catch {
-      // user cancelled or unsupported
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      // Fall back to a copyable link if the share sheet is unavailable.
     }
   }
   try {
-    await navigator.clipboard.writeText(`${shareText}\n${url}`);
-    showToast('Đã copy thông tin quán & link');
+    await navigator.clipboard.writeText(url);
+    showToast('Đã sao chép liên kết bài viết');
   } catch {
-    showToast(shareText);
+    window.prompt('Sao chép liên kết bài viết', url);
   }
 }
 
@@ -1252,6 +1316,7 @@ function renderCommentTextWithMentions(container, text, comment) {
 
 function openCommentsModal(spot) {
   state.activeCommentSpotId = spot.id;
+  watchSpotComments([spot], true);
   el.commentTextInput.value = '';
   state.commentMentions.clear();
   hideMentionMenu();
@@ -1275,7 +1340,9 @@ function renderTopbarNotifSlide(notif, { animateHop = false } = {}) {
   const summary = formatTopbarNotifSummary(notif, senderName);
 
   renderAvatarBox(el.topbarNotifAvatar, senderAvatar, senderName);
-  el.topbarNotifText.textContent = summary.text;
+  const text = notif.type === 'mention' && notif.text ? `${senderName}: ${notif.text}` : summary.text;
+  el.topbarNotifText.textContent = text;
+  el.topbarNotifPill.setAttribute('aria-label', text);
   el.topbarNotifIcon.className = `topbar-notif-icon ${summary.kind}`;
   el.topbarNotifIcon.innerHTML =
     summary.kind === 'like'
@@ -1298,8 +1365,56 @@ function stopTopbarNotifTimer() {
   }
 }
 
+function isCommentNotification(notif) {
+  return notif.type === 'comment' || notif.type === 'mention';
+}
+
+function queueCommentPreviews() {
+  const now = Date.now();
+  for (const notif of [...state.notifications].reverse()) {
+    if (state.commentPreviewSeen.has(notif.id)) continue;
+    state.commentPreviewSeen.add(notif.id);
+    if (!notif.read && isCommentNotification(notif) &&
+        now - notif.createdAtMs <= COMMENT_PREVIEW_RECENT_MS) {
+      state.commentPreviewQueue.push(notif.id);
+    }
+  }
+}
+
+function stopCommentPreview() {
+  clearTimeout(state.commentPreviewTimer);
+  state.commentPreviewTimer = null;
+  state.commentPreview = null;
+}
+
 function syncTopbarNotifTicker() {
-  const unread = state.notifications.filter((n) => !n.read);
+  const now = Date.now();
+  if (state.commentPreview?.read) stopCommentPreview();
+  if (!state.commentPreview && !document.hidden && !document.body.classList.contains('toast-open')) {
+    while (state.commentPreviewQueue.length) {
+      const next = state.commentPreviewQueue.shift();
+      const preview = state.notifications.find(notif => notif.id === next);
+      if (!preview || preview.read || now - preview.createdAtMs > COMMENT_PREVIEW_RECENT_MS) continue;
+      stopTopbarNotifTimer();
+      state.topbarNotifWasVisible = false;
+      state.commentPreview = preview;
+      el.brandResetBtn.classList.add('hidden');
+      el.topbarNotifPill.classList.remove('hidden');
+      el.topbarNotifPill.classList.add('is-comment-preview');
+      el.topbarNotifText.setAttribute('aria-live', 'polite');
+      renderTopbarNotifSlide(preview, { animateHop: true });
+      state.commentPreviewTimer = setTimeout(() => {
+        stopCommentPreview();
+        syncTopbarNotifTicker();
+      }, COMMENT_PREVIEW_MS);
+      break;
+    }
+  }
+  if (state.commentPreview) return;
+
+  el.topbarNotifPill.classList.remove('is-comment-preview');
+  el.topbarNotifText.removeAttribute('aria-live');
+  const unread = state.notifications.filter(n => !n.read && !isCommentNotification(n));
   if (!unread.length) {
     stopTopbarNotifTimer();
     state.topbarNotifIdx = 0;
@@ -1325,7 +1440,7 @@ function syncTopbarNotifTicker() {
     if (!state.topbarNotifTimer) {
       state.topbarNotifTimer = setInterval(() => {
         if (document.hidden) return;
-        const currentUnread = state.notifications.filter((n) => !n.read);
+        const currentUnread = state.notifications.filter(n => !n.read && !isCommentNotification(n));
         if (currentUnread.length <= 1) {
           stopTopbarNotifTimer();
           return;
@@ -1408,18 +1523,47 @@ async function markAllNotificationsRead() {
   showToast('Đã đánh dấu đọc tất cả', 'success');
 }
 
-function handleNotifClick(notif) {
+async function handleNotifClick(notif) {
   markNotificationRead(notif);
   el.notifModal.classList.add('hidden');
-  const spot = state.spots.find((s) => s.id === notif.spotId);
+  let spot = findSpot(notif.spotId);
+  if (!spot && state.firestoreApi && notif.spotId) {
+    const fs = state.firestoreApi;
+    try {
+      const doc = await fs.getDoc(fs.doc(state.db, 'spots', notif.spotId));
+      if (doc.exists()) spot = state.notificationSpot = spotFromDocument(doc);
+    } catch {
+      showToast('Chưa tải được bài viết, bạn thử lại nhé');
+      return;
+    }
+  }
   if (!spot) {
     showToast('Bài viết này không còn tồn tại');
     return;
   }
-  if (notif.type === 'comment' || notif.type === 'mention') {
+  const spotIndex = state.spots.findIndex(item => item.id === spot.id);
+  if (isCommentNotification(notif)) {
+    state.districtFilter = '';
+    state.onlyLiked = false;
+    state.feedLimit = Math.max(state.feedLimit, spotIndex + 1);
+    switchTab('feed');
+    if (spotIndex === -1) {
+      state.sharedSpotId = spot.id;
+      state.sharedSpot = spot;
+      state.isLoadingSpots = false;
+      renderAll();
+      if (state.firestoreApi) listenToSharedSpot();
+    }
+    const card = el.feedList.querySelector(`[data-spot-id="${CSS.escape(spot.id)}"]`);
+    card?.scrollIntoView({ block: 'start' });
     openCommentsModal(spot);
     return;
   }
+  if (spotIndex === -1) {
+    openSpotActions(spot);
+    return;
+  }
+  state.feedLimit = Math.max(state.feedLimit, spotIndex + 1);
   state.districtFilter = '';
   state.onlyLiked = false;
   switchTab('feed');
@@ -1544,6 +1688,13 @@ function openNotifModal() {
 
 function subscribeNotifications() {
   const pin = state.accountPin;
+  if (pin !== state.notifsSubscribedPin) {
+    stopCommentPreview();
+    state.commentPreviewQueue = [];
+    state.commentPreviewSeen.clear();
+    state.notifications = [];
+    updateNotifBadge();
+  }
   if (!pin) {
     if (state.notifsUnsubscribe) {
       state.notifsUnsubscribe();
@@ -1593,6 +1744,7 @@ function subscribeNotifications() {
             };
           })
           .sort((a, b) => b.createdAtMs - a.createdAtMs);
+        queueCommentPreviews();
         updateNotifBadge();
         if (!el.notifModal.classList.contains('hidden')) renderNotifModal();
       },
@@ -1710,7 +1862,7 @@ async function sendCommentNotifications(spot, { text, hasPhoto, mentionedPins })
 
 function renderCommentsModal() {
   if (!state.activeCommentSpotId) return;
-  const spot = state.spots.find((s) => s.id === state.activeCommentSpotId);
+  const spot = findSpot(state.activeCommentSpotId);
   const list = state.commentsBySpot.get(state.activeCommentSpotId) || [];
 
   el.commentsTitle.textContent = spot
@@ -1719,8 +1871,22 @@ function renderCommentsModal() {
 
   el.commentsList.replaceChildren();
 
-  if (state.isLoadingComments) {
+  const commentStatus = state.commentStatusBySpot.get(state.activeCommentSpotId);
+  if (commentStatus === 'loading' && !list.length) {
     el.commentsList.appendChild(createLoadingBox('Đang tải bình luận...'));
+    return;
+  }
+
+  if (commentStatus === 'error' && !list.length && spot) {
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'subtle-btn';
+    retry.textContent = 'Thử tải lại bình luận';
+    retry.addEventListener('click', () => {
+      watchSpotComments([spot], true);
+      renderCommentsModal();
+    });
+    el.commentsList.appendChild(retry);
     return;
   }
 
@@ -2262,26 +2428,80 @@ function buildPostCard(spot) {
   return card;
 }
 
-function renderFeed() {
-  el.feedList.replaceChildren();
-  renderActiveFilterBar();
+function visibleFeedSpots() {
+  if (state.sharedSpotId) return state.sharedSpot ? [state.sharedSpot] : [];
+  if (state.onlyLiked) return state.spots.filter(spot => state.likedIds.has(spot.id));
+  if (state.districtFilter) return state.spots.filter(spot => spot.district === state.districtFilter);
+  return state.spots;
+}
 
-  if (state.isLoadingSpots) {
-    el.feedList.appendChild(createLoadingBox('Đang tải danh sách quán...'));
+function renderFeedPager() {
+  const moreCached = visibleFeedSpots().length > state.feedLimit;
+  const loading = Boolean(state.spotPageTask || state.spotCatalogTask);
+  const retry = state.spotHeadError || state.spotPageError;
+  const hasMore = moreCached || state.hasOlderSpots;
+  el.feedPager.classList.toggle('hidden', Boolean(state.sharedSpotId) || state.isLoadingSpots || !(hasMore || loading || retry));
+  el.feedPageStatus.textContent = loading
+    ? 'Đang tải thêm bài…'
+    : retry
+      ? 'Chưa tải được bài viết.'
+      : '';
+  el.feedMoreBtn.disabled = loading;
+  el.feedMoreBtn.textContent = retry ? 'Thử lại' : 'Tải thêm bài';
+}
+
+async function loadMoreFeed() {
+  if (state.sharedSpotId || state.activeTab !== 'feed' || state.isLoadingSpots || state.spotPageTask || state.spotCatalogTask) return;
+  if (state.spotHeadError) {
+    if (state.firestoreApi) listenToNewestSpots();
+    else connectBackend();
+    return;
+  }
+  if (visibleFeedSpots().length > state.feedLimit) {
+    state.feedLimit += SPOT_PAGE_SIZE;
+    renderFeed(true);
+    return;
+  }
+  if (!state.hasOlderSpots) return;
+
+  const page = fetchOlderSpots();
+  renderFeedPager();
+  if (await page) state.feedLimit += SPOT_PAGE_SIZE;
+  renderAll(true);
+}
+
+function buildFeedSkeleton() {
+  const skeleton = document.createElement('div');
+  skeleton.className = 'feed-skeleton';
+  skeleton.setAttribute('role', 'status');
+  skeleton.setAttribute('aria-label', 'Đang tải bài viết');
+  skeleton.innerHTML = '<div class="feed-skeleton-head"></div><div class="feed-skeleton-photo"></div>';
+  return skeleton;
+}
+
+function renderFeed(keepCards = false) {
+  renderActiveFilterBar();
+  renderFeedPager();
+
+  if (state.isLoadingSpots && !visibleFeedSpots().length) {
+    el.feedList.replaceChildren(buildFeedSkeleton());
     return;
   }
 
-  let visible = state.spots;
-  if (state.onlyLiked) {
-    visible = visible.filter((s) => state.likedIds.has(s.id));
-  } else if (state.districtFilter) {
-    visible = visible.filter((s) => s.district === state.districtFilter);
-  }
-
+  const visible = visibleFeedSpots().slice(0, state.feedLimit);
   if (!visible.length) {
+    el.feedList.replaceChildren();
+    if (state.sharedSpotId) {
+      const message = document.createElement('p');
+      message.className = 'empty-state';
+      message.textContent = state.spotHeadError ? 'Chưa tải được bài viết. Bạn thử mở lại liên kết nhé.' : 'Bài viết này không còn tồn tại.';
+      el.feedList.appendChild(message);
+      return;
+    }
+    if (state.spotHeadError || state.spotCatalogTask || state.spotPageTask) return;
+
     const empty = document.createElement('div');
     empty.className = 'empty-state';
-
     const title = document.createElement('h3');
     title.className = 'empty-state-title';
     title.textContent = state.onlyLiked
@@ -2290,14 +2510,12 @@ function renderFeed() {
         ? `Chưa có quán ở ${state.districtFilter}`
         : 'Chưa có quán ngon nào';
 
-    const sub = document.createElement('p');
-    sub.className = 'empty-state-sub';
-    sub.textContent = state.onlyLiked
+    const description = document.createElement('p');
+    description.className = 'empty-state-sub';
+    description.textContent = state.onlyLiked
       ? 'Thả tim vào các quán bạn thích để lưu xem lại nhanh.'
       : 'Chụp ảnh món đầu tiên và gắn địa chỉ để mở hàng cho nhóm bạn nhé.';
-
-    empty.appendChild(title);
-    empty.appendChild(sub);
+    empty.append(title, description);
 
     if (!state.onlyLiked) {
       const cta = document.createElement('button');
@@ -2312,9 +2530,15 @@ function renderFeed() {
     return;
   }
 
-  for (const spot of visible) {
-    el.feedList.appendChild(buildPostCard(spot));
-  }
+  const existing = [...el.feedList.children];
+  const canAppend = keepCards && existing.length <= visible.length &&
+    existing.every((card, index) => card.dataset.spotId === visible[index].id);
+  if (!canAppend) el.feedList.replaceChildren();
+
+  const next = document.createDocumentFragment();
+  for (const spot of visible.slice(canAppend ? existing.length : 0)) next.appendChild(buildPostCard(spot));
+  el.feedList.appendChild(next);
+  watchSpotComments(visible);
 }
 
 function renderDistrictBoard() {
@@ -2408,6 +2632,11 @@ function renderDistrictBoard() {
     el.districtBoard.appendChild(section);
   }
 
+  if (!sectionsRendered && state.spotCatalogTask) {
+    el.districtBoard.appendChild(createLoadingBox('Đang tải thêm quán...'));
+    return;
+  }
+
   if (!sectionsRendered) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
@@ -2425,9 +2654,10 @@ function renderDistrictBoard() {
   }
 }
 
-function renderAll() {
+function renderAll(keepFeedCards = false) {
+  moments.setActive(state.activeTab === 'feed' && !state.sharedSpotId && !state.onlyLiked && !state.districtFilter);
   renderStoryStrip();
-  if (state.activeTab === 'feed') renderFeed();
+  if (state.activeTab === 'feed') renderFeed(keepFeedCards);
   else renderDistrictBoard();
   markPostNotificationsViewed();
   if (state.activeCommentSpotId && !el.commentsModal.classList.contains('hidden')) {
@@ -2528,8 +2758,9 @@ function renderCapturePhotos() {
     addMoreBtn.setAttribute('aria-label', 'Chụp thêm ảnh');
     addMoreBtn.textContent = '+';
     addMoreBtn.addEventListener('click', () => {
+      if (spotCamera.busy) return;
       state.replaceActivePhoto = false;
-      el.cameraInput.click();
+      spotCamera.open();
     });
     el.photoThumbStrip.appendChild(addMoreBtn);
   }
@@ -2550,6 +2781,8 @@ function openCaptureModal() {
   el.submitBtn.textContent = 'Gửi quán';
   el.formError.classList.add('hidden');
   renderCapturePhotos();
+  el.spotLiveNative.classList.add('hidden');
+  el.spotLiveMessage.textContent = '';
   el.captureModal.classList.remove('hidden');
 }
 
@@ -2568,10 +2801,13 @@ function openEditModal(spot) {
   state.photos = getSpotPhotos(spot);
   state.activePhotoIdx = 0;
   renderCapturePhotos();
+  el.spotLiveNative.classList.add('hidden');
+  el.spotLiveMessage.textContent = '';
   el.captureModal.classList.remove('hidden');
 }
 
 function resetCaptureForm() {
+  spotCamera.stop();
   hidePlaceSuggestions();
   state.editingSpotId = null;
   state.photos = [];
@@ -2828,7 +3064,9 @@ function getLocalSpotSuggestions(queryLower) {
     }));
 }
 
+let nameCatalogTimer;
 function handleNameInputChanged() {
+  clearTimeout(nameCatalogTimer);
   const query = el.nameInput.value.trim().toLowerCase();
   if (query.length < 2) {
     hidePlaceSuggestions();
@@ -2836,6 +3074,12 @@ function handleNameInputChanged() {
   }
 
   renderPlaceSuggestions(dedupePlaceSuggestions(getLocalSpotSuggestions(query)));
+  nameCatalogTimer = setTimeout(async () => {
+    await loadSpotCatalog();
+    if (!el.captureModal.classList.contains('hidden') && el.nameInput.value.trim().toLowerCase() === query) {
+      renderPlaceSuggestions(dedupePlaceSuggestions(getLocalSpotSuggestions(query)));
+    }
+  }, 300);
 }
 
 async function fillCurrentLocation() {
@@ -3232,6 +3476,9 @@ async function deleteSpot(spot) {
     if (state.db && state.firestoreApi) {
       await ensureSignedIn();
       await state.firestoreApi.deleteDoc(state.firestoreApi.doc(state.db, 'spots', spot.id));
+      state.spots = state.spots.filter(item => item.id !== spot.id);
+      if (state.notificationSpot?.id === spot.id) state.notificationSpot = null;
+      renderAll();
     } else {
       state.spots = state.spots.filter((s) => s.id !== spot.id);
       saveDemoList(STORAGE_DEMO_SPOTS_KEY, state.spots);
@@ -3264,15 +3511,227 @@ async function deleteComment(comment) {
   }
 }
 
+function spotFromDocument(snapshot) {
+  const data = snapshot.data();
+  return {
+    id: snapshot.id,
+    name: data.name || '',
+    note: data.note || '',
+    address: data.address || '',
+    district: data.district || 'Khu vực khác',
+    author: data.author || 'Ẩn danh',
+    authorPin: normalizePin(data.authorPin || ''),
+    authorAvatar: sanitizeAvatarData(data.authorAvatar),
+    ownerUid: data.ownerUid || '',
+    lat: typeof data.lat === 'number' ? data.lat : null,
+    lng: typeof data.lng === 'number' ? data.lng : null,
+    photoData: data.photoData || '',
+    extraPhotos: Array.isArray(data.extraPhotos) ? data.extraPhotos : [],
+    createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
+  };
+}
+
+function mergeLoadedSpots(spots) {
+  const byId = new Map(state.spots.map(spot => [spot.id, spot]));
+  for (const spot of spots) byId.set(spot.id, spot);
+  state.spots = [...byId.values()].sort((a, b) =>
+    b.createdAtMs - a.createdAtMs || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+  );
+}
+
+function findSpot(id) {
+  if (state.sharedSpot?.id === id) return state.sharedSpot;
+  return state.spots.find(spot => spot.id === id) ||
+    (state.notificationSpot?.id === id ? state.notificationSpot : null);
+}
+
+function spotsQuery(...constraints) {
+  const fs = state.firestoreApi;
+  return fs.query(
+    fs.collection(state.db, 'spots'),
+    fs.orderBy('createdAt', 'desc'),
+    ...constraints
+  );
+}
+
+function listenToSharedSpot() {
+  const fs = state.firestoreApi;
+  state.sharedSpotUnsubscribe = fs.onSnapshot(fs.doc(state.db, 'spots', state.sharedSpotId), doc => {
+    state.isLoadingSpots = false;
+    state.sharedSpot = doc.exists() ? spotFromDocument(doc) : null;
+    renderAll();
+  }, () => {
+    state.isLoadingSpots = false;
+    state.spotHeadError = true;
+    renderAll();
+  });
+}
+
+function clearSharedSpot() {
+  if (!state.sharedSpotId) return false;
+  state.sharedSpotUnsubscribe?.();
+  state.sharedSpotUnsubscribe = null;
+  state.sharedSpotId = '';
+  state.sharedSpot = null;
+  state.spotHeadError = false;
+  const url = new URL(window.location.href);
+  url.searchParams.delete('post');
+  window.history.replaceState(null, '', url);
+  return true;
+}
+
+function listenToNewestSpots() {
+  const fs = state.firestoreApi;
+  state.spotsUnsubscribe?.();
+  state.spotHeadError = false;
+  state.isLoadingSpots = !state.spots.length;
+  renderAll();
+  state.spotsUnsubscribe = fs.onSnapshot(
+    spotsQuery(fs.limit(SPOT_PAGE_SIZE)),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      if (snapshot.metadata.fromCache && snapshot.empty && state.isLoadingSpots && navigator.onLine) return;
+      const confirmed = snapshot.docs.filter(doc => !doc.metadata.hasPendingWrites);
+      const latest = confirmed[0]?.data().createdAt?.toMillis?.();
+      if (latest) state.confirmedPostAt = Math.max(state.confirmedPostAt, latest);
+      if (!state.hasPagedSpots && !snapshot.metadata.fromCache) {
+        state.spotCursor = confirmed.at(-1) || null;
+        state.hasOlderSpots = snapshot.size >= SPOT_PAGE_SIZE && Boolean(state.spotCursor);
+      }
+
+      const nextIds = new Set(snapshot.docs.map(doc => doc.id));
+      const nextSpots = snapshot.docs.map(spotFromDocument);
+      if (state.hasPagedSpots) {
+        mergeLoadedSpots(nextSpots);
+        // A new post can push an existing post out of the limited listener.
+        // Check the document before treating that change as a deletion.
+        if (!snapshot.metadata.fromCache) {
+          for (const id of state.spotHeadIds) {
+            if (nextIds.has(id)) continue;
+            fs.getDocFromServer(fs.doc(state.db, 'spots', id)).then(doc => {
+              if (state.spotHeadIds.has(id)) return;
+              if (doc.exists()) mergeLoadedSpots([spotFromDocument(doc)]);
+              else state.spots = state.spots.filter(spot => spot.id !== id);
+              renderAll();
+            }).catch(() => {});
+          }
+        }
+      } else {
+        state.spots = nextSpots;
+      }
+      state.spotHeadIds = nextIds;
+      state.isLoadingSpots = false;
+      renderAll();
+
+      if (!snapshot.metadata.fromCache && state.spotCatalogRequested) loadSpotCatalog();
+    },
+    () => {
+      state.spotHeadError = true;
+      state.isLoadingSpots = false;
+      renderAll();
+    }
+  );
+}
+
+function fetchOlderSpots(limit = SPOT_PAGE_SIZE) {
+  if (state.spotPageTask) return state.spotPageTask;
+  if (!state.hasOlderSpots || !state.spotCursor) return Promise.resolve(false);
+  const fs = state.firestoreApi;
+  state.hasPagedSpots = true;
+  state.spotPageError = false;
+  state.spotPageTask = (async () => {
+    try {
+      const snapshot = await fs.getDocsFromServer(
+        spotsQuery(fs.startAfter(state.spotCursor), fs.limit(limit))
+      );
+      mergeLoadedSpots(snapshot.docs.map(spotFromDocument));
+      if (snapshot.docs.length) state.spotCursor = snapshot.docs.at(-1);
+      state.hasOlderSpots = snapshot.size === limit;
+      return true;
+    } catch {
+      state.spotPageError = true;
+      return false;
+    } finally {
+      state.spotPageTask = null;
+    }
+  })();
+  return state.spotPageTask;
+}
+
+function loadSpotCatalog() {
+  state.spotCatalogRequested = true;
+  if (state.spotCatalogTask) return state.spotCatalogTask;
+  if (!state.hasOlderSpots || state.spots.length >= SPOT_CATALOG_SIZE) return Promise.resolve();
+
+  state.spotCatalogTask = (async () => {
+    if (state.spotPageTask && !await state.spotPageTask) return;
+    const remaining = SPOT_CATALOG_SIZE - state.spots.length;
+    if (remaining > 0 && state.hasOlderSpots) await fetchOlderSpots(remaining);
+  })().finally(() => {
+    state.spotCatalogTask = null;
+    renderAll(true);
+  });
+  renderAll(true);
+  return state.spotCatalogTask;
+}
+
+function commentFromDocument(snapshot) {
+  const data = snapshot.data();
+  return {
+    id: snapshot.id,
+    spotId: data.spotId || '',
+    text: data.text || '',
+    photoData: typeof data.photoData === 'string' && data.photoData.startsWith('data:image/') ? data.photoData : '',
+    author: data.author || 'Bạn ẩn danh',
+    authorPin: normalizePin(data.authorPin || ''),
+    authorAvatar: sanitizeAvatarData(data.authorAvatar),
+    mentions: Array.isArray(data.mentions) ? data.mentions : [],
+    mentionNames: Array.isArray(data.mentionNames) ? data.mentionNames : [],
+    ownerUid: data.ownerUid || '',
+    createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
+  };
+}
+
+function watchSpotComments(spots, retry = false) {
+  if (!state.db || !state.firestoreApi) return;
+  const ids = spots.map(spot => spot.id).filter(id => {
+    const status = state.commentStatusBySpot.get(id);
+    return !status || (retry && status === 'error');
+  });
+  if (!ids.length) return;
+
+  const fs = state.firestoreApi;
+  for (const id of ids) state.commentStatusBySpot.set(id, 'loading');
+  // Firestore accepts up to 30 IDs in an in query.
+  for (let i = 0; i < ids.length; i += 30) {
+    const batch = ids.slice(i, i + 30);
+    const query = fs.query(fs.collection(state.db, 'comments'), fs.where('spotId', 'in', batch));
+    fs.onSnapshot(query, snapshot => {
+      for (const id of batch) state.commentStatusBySpot.set(id, 'ready');
+      for (const change of snapshot.docChanges()) {
+        if (change.type === 'removed') state.commentsById.delete(change.doc.id);
+        else state.commentsById.set(change.doc.id, commentFromDocument(change.doc));
+      }
+      state.comments = [...state.commentsById.values()].sort((a, b) => a.createdAtMs - b.createdAtMs);
+      rebuildCommentsIndex();
+      renderAll();
+    }, () => {
+      for (const id of batch) state.commentStatusBySpot.set(id, 'error');
+      if (batch.includes(state.activeCommentSpotId) && !el.commentsModal.classList.contains('hidden')) {
+        renderCommentsModal();
+      }
+    });
+  }
+}
+
 async function connectBackend() {
   state.isLoadingSpots = true;
-  state.isLoadingComments = true;
   renderAll();
 
   if (!isValidFirebaseConfig(DEFAULT_FIREBASE_CONFIG)) {
     state.isLoadingSpots = false;
-    state.isLoadingComments = false;
     state.spots = loadDemoList(STORAGE_DEMO_SPOTS_KEY);
+    state.sharedSpot = state.spots.find(spot => spot.id === state.sharedSpotId) || null;
     state.comments = loadDemoList(STORAGE_DEMO_COMMENTS_KEY);
     rebuildCommentsIndex();
     renderAll();
@@ -3301,6 +3760,7 @@ async function connectBackend() {
     state.authUnsubscribe = authMod.onAuthStateChanged(auth, (user) => {
       state.currentUid = user?.uid || '';
       postPushSettings.refresh();
+      moments.checkAccount();
       renderAll();
     });
 
@@ -3356,94 +3816,13 @@ async function connectBackend() {
       }
     );
 
-    const spotsQuery = fsMod.query(
-      fsMod.collection(db, 'spots'),
-      fsMod.orderBy('createdAt', 'desc'),
-      fsMod.limit(80)
-    );
-
-    state.spotsUnsubscribe = fsMod.onSnapshot(
-      spotsQuery,
-      (snapshot) => {
-        state.isLoadingSpots = false;
-        state.spots = snapshot.docs.map((docSnap) => {
-          const d = docSnap.data();
-          const confirmedAt = d.createdAt?.toMillis?.();
-          if (confirmedAt && !docSnap.metadata.hasPendingWrites) {
-            state.confirmedPostAt = Math.max(state.confirmedPostAt, confirmedAt);
-          }
-          const ts = confirmedAt || Date.now();
-          return {
-            id: docSnap.id,
-            name: d.name || '',
-            note: d.note || '',
-            address: d.address || '',
-            district: d.district || 'Khu vực khác',
-            author: d.author || 'Ẩn danh',
-            authorPin: normalizePin(d.authorPin || ''),
-            authorAvatar: sanitizeAvatarData(d.authorAvatar),
-            ownerUid: d.ownerUid || '',
-            lat: typeof d.lat === 'number' ? d.lat : null,
-            lng: typeof d.lng === 'number' ? d.lng : null,
-            photoData: d.photoData || '',
-            extraPhotos: Array.isArray(d.extraPhotos) ? d.extraPhotos : [],
-            createdAtMs: ts,
-          };
-        });
-        renderAll();
-      },
-      () => {
-        state.isLoadingSpots = false;
-        renderAll();
-        showToast('Không tải được danh sách quán, bạn thử tải lại trang nhé');
-      }
-    );
-
-    const commentsQuery = fsMod.query(
-      fsMod.collection(db, 'comments'),
-      fsMod.orderBy('createdAt', 'asc'),
-      fsMod.limit(300)
-    );
-
-    state.commentsUnsubscribe = fsMod.onSnapshot(
-      commentsQuery,
-      (snapshot) => {
-        state.isLoadingComments = false;
-        state.comments = snapshot.docs.map((docSnap) => {
-          const d = docSnap.data();
-          const ts = d.createdAt?.toMillis ? d.createdAt.toMillis() : Date.now();
-          return {
-            id: docSnap.id,
-            spotId: d.spotId || '',
-            text: d.text || '',
-            photoData:
-              typeof d.photoData === 'string' && d.photoData.startsWith('data:image/')
-                ? d.photoData
-                : '',
-            author: d.author || 'Bạn ẩn danh',
-            authorPin: normalizePin(d.authorPin || ''),
-            authorAvatar: sanitizeAvatarData(d.authorAvatar),
-            mentions: Array.isArray(d.mentions) ? d.mentions : [],
-            mentionNames: Array.isArray(d.mentionNames) ? d.mentionNames : [],
-            ownerUid: d.ownerUid || '',
-            createdAtMs: ts,
-          };
-        });
-        rebuildCommentsIndex();
-        renderAll();
-      },
-      () => {
-        state.isLoadingComments = false;
-        renderAll();
-      }
-    );
-
+    if (state.sharedSpotId) listenToSharedSpot();
+    else listenToNewestSpots();
     subscribeNotifications();
   } catch {
     state.isLoadingSpots = false;
-    state.isLoadingComments = false;
+    state.spotHeadError = true;
     renderAll();
-    showToast('Kết nối mạng không ổn định, bạn thử tải lại trang nhé');
   }
 }
 
@@ -3480,7 +3859,13 @@ function wireEvents() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
   el.topbarNotifPill.addEventListener('click', () => {
-    const unread = state.notifications.filter((n) => !n.read);
+    if (state.commentPreview) {
+      const preview = state.commentPreview;
+      stopCommentPreview();
+      handleNotifClick(preview);
+      return;
+    }
+    const unread = state.notifications.filter(n => !n.read && !isCommentNotification(n));
     if (!unread.length) {
       openNotifModal();
       return;
@@ -3498,9 +3883,20 @@ function wireEvents() {
   el.clearFilterBtn.addEventListener('click', () => {
     state.districtFilter = '';
     state.onlyLiked = false;
-    renderAll();
+    state.feedLimit = SPOT_PAGE_SIZE;
+    if (state.sharedSpotId) switchTab('feed');
+    else renderAll();
   });
 
+  el.feedMoreBtn.addEventListener('click', loadMoreFeed);
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting) &&
+          !state.onlyLiked && !state.districtFilter &&
+          !state.spotHeadError && !state.spotPageError) loadMoreFeed();
+    }, { rootMargin: '0px 0px 420px' });
+    observer.observe(el.feedPager);
+  }
   el.dockFeedBtn.addEventListener('click', () => switchTab('feed'));
   el.dockExploreBtn.addEventListener('click', () => switchTab('explore'));
   el.dockAddBtn.addEventListener('click', openCaptureModal);
@@ -3524,14 +3920,15 @@ function wireEvents() {
   });
 
   // Capture Sheet
-  el.closeCaptureBtn.addEventListener('click', () => {
+  const closeCaptureModal = () => {
+      spotCamera.stop();
     hidePlaceSuggestions();
     el.captureModal.classList.add('hidden');
-  });
+  };
+  el.closeCaptureBtn.addEventListener('click', closeCaptureModal);
   el.captureModal.addEventListener('click', (e) => {
     if (e.target === el.captureModal) {
-      hidePlaceSuggestions();
-      el.captureModal.classList.add('hidden');
+      closeCaptureModal();
       return;
     }
     if (!e.target.closest('.autocomplete-wrap')) {
@@ -3542,18 +3939,45 @@ function wireEvents() {
   el.nameInput.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') hidePlaceSuggestions();
   });
-  el.captureBox.addEventListener('click', (e) => {
-    if (e.target === el.retakeBtn) return;
-    if (!state.photos.length) {
-      state.replaceActivePhoto = false;
-      el.cameraInput.click();
+  const startSpotCamera = () => {
+    if (state.photos.length || spotCamera.busy) return;
+    state.replaceActivePhoto = false;
+    spotCamera.open();
+  };
+  el.captureBox.addEventListener('click', event => {
+    if (event.target !== el.retakeBtn) startSpotCamera();
+  });
+  el.captureBox.addEventListener('keydown', event => {
+    if (event.target !== el.captureBox || !['Enter', ' '].includes(event.key)) return;
+    event.preventDefault();
+    startSpotCamera();
+  });
+  el.retakeBtn.addEventListener('click', event => {
+    event.stopPropagation();
+    if (spotCamera.busy) return;
+    state.replaceActivePhoto = true;
+    spotCamera.open();
+  });
+  el.spotLiveTake.addEventListener('click', async () => {
+    if (!spotCamera.ready) return;
+    el.spotLiveTake.disabled = true;
+    const replace = state.replaceActivePhoto;
+    try {
+      const photo = await snapCameraPhoto(el.spotLiveVideo);
+      if (!spotCamera.live) return;
+      spotCamera.stop();
+      await handleFilesSelected([photo], { replace });
+    } catch (error) {
+      spotCamera.stop();
+      el.spotLiveMessage.textContent = error.message;
     }
   });
-  el.retakeBtn.addEventListener('click', () => {
-    state.replaceActivePhoto = true;
-    el.cameraInput.click();
+  el.spotLiveStop.addEventListener('click', spotCamera.stop);
+  el.spotLiveNative.addEventListener('click', () => el.cameraInput.click());
+  el.pickGalleryBtn.addEventListener('click', () => {
+    spotCamera.stop();
+    el.galleryInput.click();
   });
-  el.pickGalleryBtn.addEventListener('click', () => el.galleryInput.click());
   el.cameraInput.addEventListener('change', (e) =>
     handleFilesSelected(e.target.files, { replace: state.replaceActivePhoto })
   );
@@ -3655,7 +4079,7 @@ function wireEvents() {
       return;
     }
 
-    const targetSpot = state.spots.find((s) => s.id === state.activeCommentSpotId);
+    const targetSpot = findSpot(state.activeCommentSpotId);
     state.isSendingComment = true;
     el.commentSendBtn.disabled = true;
     const prevPlaceholder = el.commentTextInput.placeholder;
@@ -3783,8 +4207,10 @@ function wireEvents() {
   el.toggleSavedFilterBtn.addEventListener('click', () => {
     state.onlyLiked = !state.onlyLiked;
     state.districtFilter = '';
+    state.feedLimit = SPOT_PAGE_SIZE;
     el.profileModal.classList.add('hidden');
     switchTab('feed');
+    if (state.onlyLiked) loadSpotCatalog();
   });
 
   // Detail Sheet
@@ -3849,6 +4275,7 @@ function wireEvents() {
   el.spotForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (state.isSubmitting) return;
+    spotCamera.stop();
     el.formError.classList.add('hidden');
 
     const validated = validateSpotInput({
@@ -3881,14 +4308,20 @@ function wireEvents() {
         if (!uid) throw new Error('auth');
         if (isEditing) {
           const ref = state.firestoreApi.doc(state.db, 'spots', state.editingSpotId);
-          await state.firestoreApi.updateDoc(ref, {
+          const patch = {
             ...validated.data,
             note: validated.data.note || '',
             extraPhotos: validated.data.extraPhotos || [],
             lat: validated.data.lat ?? null,
             lng: validated.data.lng ?? null,
             ownerUid: uid,
-          });
+          };
+          await state.firestoreApi.updateDoc(ref, patch);
+          const updated = findSpot(state.editingSpotId);
+          if (state.spots.some(spot => spot.id === updated?.id)) mergeLoadedSpots([{ ...updated, ...patch }]);
+          if (updated && state.notificationSpot?.id === updated.id) {
+            state.notificationSpot = { ...state.notificationSpot, ...patch };
+          }
         } else {
           await state.firestoreApi.addDoc(state.firestoreApi.collection(state.db, 'spots'), {
             ...validated.data,
@@ -3943,27 +4376,58 @@ function wireEvents() {
 }
 
 // Init
+function getSignedInUser() {
+  const user = state.auth?.currentUser;
+  return state.accountPin && user && !user.isAnonymous ? user : null;
+}
+
+const spotCamera = createLiveCamera({
+  video: el.spotLiveVideo,
+  canOpen: () => !el.captureModal.classList.contains('hidden') && !state.isSubmitting,
+  useNative: () => el.cameraInput.click(),
+  onMessage: message => { el.spotLiveMessage.textContent = message; },
+  onFallback: () => el.spotLiveNative.classList.remove('hidden'),
+  onChange: () => {
+    el.captureBox.classList.toggle('is-live', spotCamera.live);
+    el.spotLiveControls.classList.toggle('hidden', !spotCamera.live);
+    el.spotLiveTake.disabled = !spotCamera.ready;
+    if (spotCamera.live) el.spotLiveNative.classList.add('hidden');
+  },
+});
+
+const moments = createMoments({
+  section: el.momentsSection,
+  composer: el.momentComposer,
+  viewer: el.momentViewer,
+  getUser: getSignedInUser,
+  getName: getAuthorName,
+  requestAccount: callback => {
+    if (!state.accountPin) openPinModal(callback);
+    else ensureSignedIn().then(callback).catch(() => showToast('Chưa kết nối được tài khoản, bạn thử lại nhé.'));
+  },
+  notify: showToast,
+});
+
 const postPushSettings = createPostPushSettings({
   button: el.postPushBtn,
-  testButton: el.postPushTestBtn,
   status: el.postPushStatus,
-  getUser: () => {
-    const user = state.auth?.currentUser;
-    return state.accountPin && user && !user.isAnonymous ? user : null;
-  },
+  getUser: getSignedInUser,
 });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     postPushSettings.refresh();
     markPostNotificationsViewed(true);
+    syncTopbarNotifTicker();
   }
 });
 navigator.serviceWorker?.addEventListener('message', event => {
-  if (event.data?.type !== 'food-locket-open-feed') return;
+  const { type, id } = event.data || {};
+  if (type !== 'food-locket-open-feed' && type !== 'food-locket-open-moment') return;
   el.profileModal.classList.add('hidden');
   state.districtFilter = '';
   state.onlyLiked = false;
   switchTab('feed');
+  if (type === 'food-locket-open-moment') moments.openNotification(id);
   markPostNotificationsViewed(true);
 });
 updateAvatarBadge();

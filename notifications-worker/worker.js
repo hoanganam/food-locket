@@ -1,6 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { generateRequestDetails } from 'web-push';
+import {
+  listMoments, momentIdPattern, momentLifetime, readMomentPhoto, readMomentUpload, saveMoment, setupMoments,
+} from './moments.js';
 
 const firebaseKeys = createRemoteJWKSet(
   new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')
@@ -10,6 +13,7 @@ const pushTtl = 24 * 60 * 60;
 const testTtl = 120;
 const postBatchSize = 20;
 const sendBatchSize = 30;
+const momentPhotoRoute = new RegExp('^/moments/(' + momentIdPattern + ')/([0-2])/(thumb|photo)$');
 
 async function verifyAccount(request, project) {
   const token = request.headers.get('Authorization')?.match(/^Bearer ([\w.-]{1,4096})$/)?.[1];
@@ -60,17 +64,20 @@ export default {
     }
     const headers = {
       'Access-Control-Allow-Origin': env.APP_ORIGIN,
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Authorization, Content-Type',
       'Access-Control-Max-Age': '600',
       'Cache-Control': 'no-store',
       Vary: 'Origin',
     };
     const reply = (status) => new Response(null, { status, headers });
-    if (!['/subscribe', '/unsubscribe', '/test'].includes(path)) return reply(404);
+    const media = momentPhotoRoute.exec(path);
+    const moments = path === '/moments';
+    if (!moments && !media && !['/subscribe', '/unsubscribe', '/test'].includes(path)) return reply(404);
     if (request.method === 'OPTIONS') return reply(204);
-    if (request.method !== 'POST') return reply(405);
-    if (!env.VAPID_PRIVATE_KEY || !env.VAPID_PUBLIC_KEY) return reply(503);
+    const expected = moments ? ['GET', 'POST'] : media ? ['GET'] : ['POST'];
+    if (!expected.includes(request.method)) return reply(405);
+    if (!moments && !media && (!env.VAPID_PRIVATE_KEY || !env.VAPID_PUBLIC_KEY)) return reply(503);
     let uid;
     try {
       uid = await verifyAccount(request, env.FIREBASE_PROJECT);
@@ -78,6 +85,18 @@ export default {
       return reply(401);
     }
     if (!uid) return reply(401);
+    const hub = env.PUSH_HUB.getByName('food-locket');
+    if (media) {
+      const photo = await hub.momentPhoto(media[1], Number(media[2]), media[3] === 'thumb');
+      return photo ? new Response(photo, {
+        headers: { ...headers, 'Content-Type': 'image/jpeg', 'X-Content-Type-Options': 'nosniff' },
+      }) : reply(404);
+    }
+    if (moments) {
+      if (request.method === 'GET') return Response.json(await hub.moments(), { headers });
+      const result = await hub.createMoment(request, uid);
+      return result.moment ? Response.json(result.moment, { headers, status: result.code }) : reply(result.code);
+    }
     const length = Number(request.headers.get('Content-Length'));
     if (!request.headers.get('Content-Type')?.startsWith('application/json') ||
         !Number.isInteger(length) || length <= 0 || length > 4096) return reply(400);
@@ -89,7 +108,6 @@ export default {
     }
     if (!subscription) return reply(400);
     const id = await subscriptionId(subscription);
-    const hub = env.PUSH_HUB.getByName('food-locket');
     if (path === '/test') return reply(await hub.queueTest(id, uid, subscription.keys));
     const status = path === '/subscribe'
       ? await hub.subscribe(id, uid, subscription)
@@ -98,9 +116,7 @@ export default {
   },
 
   scheduled(_event, env, ctx) {
-    if (env.VAPID_PRIVATE_KEY && env.VAPID_PUBLIC_KEY) {
-      ctx.waitUntil(env.PUSH_HUB.getByName('food-locket').tick());
-    }
+    ctx.waitUntil(env.PUSH_HUB.getByName('food-locket').tick());
   },
 };
 
@@ -126,6 +142,20 @@ export class PushHub extends DurableObject {
         requested_at INTEGER NOT NULL
       );
     `);
+    setupMoments(this.sql);
+  }
+
+  moments() {
+    return listMoments(this.sql, Date.now());
+  }
+
+  momentPhoto(id, number, isThumb) {
+    return readMomentPhoto(this.sql, id, number, isThumb, Date.now());
+  }
+
+  async createMoment(request, uid) {
+    const upload = await readMomentUpload(request);
+    return upload.code ? upload : saveMoment(this.ctx.storage, uid, upload, Date.now());
   }
 
   subscribe(id, uid, subscription) {
@@ -171,7 +201,9 @@ export class PushHub extends DurableObject {
     if (this.running) return;
     this.running = true;
     try {
-      if (!this.sql.exec('SELECT 1 FROM subscriptions LIMIT 1').toArray().length) return;
+      this.sql.exec('DELETE FROM moments WHERE expires <= ?', Date.now());
+      if (!this.env.VAPID_PRIVATE_KEY || !this.env.VAPID_PUBLIC_KEY ||
+          !this.sql.exec('SELECT 1 FROM subscriptions LIMIT 1').toArray().length) return;
       try {
         await this.enqueuePosts();
       } catch {
@@ -252,6 +284,8 @@ export class PushHub extends DurableObject {
     const subscription = JSON.parse(current.data);
     const posts = JSON.parse(job.posts).filter(post => post.at >= now - (post.test ? testTtl : pushTtl) * 1000);
     const test = posts[0]?.test === true;
+    const moment = posts[0]?.moment === true;
+    const ttl = moment ? Math.max(1, Math.floor((posts[0].at + momentLifetime - now) / 1000)) : pushTtl;
     if (!posts.length) {
       this.sql.exec('DELETE FROM deliveries WHERE id = ?', job.id);
       return;
@@ -259,7 +293,7 @@ export class PushHub extends DurableObject {
     let status = 503;
     try {
       const request = generateRequestDetails(subscription, JSON.stringify({ posts }), {
-        TTL: test ? testTtl : pushTtl,
+        TTL: test ? testTtl : ttl,
         vapidDetails: {
           subject: this.env.VAPID_SUBJECT,
           publicKey: this.env.VAPID_PUBLIC_KEY,
