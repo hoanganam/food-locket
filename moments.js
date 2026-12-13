@@ -198,7 +198,11 @@ export function createMoments({
   function scheduleExpiration() {
     clearTimeout(expiration);
     const now = Date.now();
-    const next = Math.min(...moments.map(item => item.expiresAt));
+    const openPhotos = viewer.open ? viewing : [];
+    const next = Math.min(
+      ...moments.map(item => item.expiresAt),
+      ...openPhotos.map(photo => photo.item.expiresAt)
+    );
     if (!Number.isFinite(next)) return;
     expiration = setTimeout(() => {
       moments = moments.filter(item => item.expiresAt > Date.now());
@@ -250,18 +254,24 @@ export function createMoments({
   }
 
   function updateViewerControls() {
-    const { item, number } = viewing[currentPhoto];
+    const count = viewing.length;
     const progress = inViewer('view-progress');
-    progress.setAttribute('aria-valuemin', '1');
-    progress.setAttribute('aria-valuemax', String(item.photoCount));
-    progress.setAttribute('aria-valuenow', String(number + 1));
-    progress.replaceChildren(...Array.from({ length: item.photoCount }, (_, index) => {
-      const segment = document.createElement('span');
-      segment.className = 'story-progress-seg' + (index <= number ? ' filled' : '');
-      return segment;
-    }));
+    if (progress.childElementCount !== count) {
+      progress.replaceChildren(...Array.from({ length: count }, () => {
+        const segment = document.createElement('span');
+        segment.className = 'story-progress-seg';
+        return segment;
+      }));
+      progress.style.setProperty('--moment-photo-count', String(count));
+    }
+    progress.setAttribute('aria-valuemax', String(count));
+    progress.setAttribute('aria-valuenow', String(currentPhoto + 1));
+    progress.setAttribute('aria-valuetext', `Ảnh ${currentPhoto + 1} trên ${count}`);
+    for (const [index, segment] of Array.from(progress.children).entries()) {
+      segment.classList.toggle('filled', index <= currentPhoto);
+    }
     inViewer('prev').disabled = currentPhoto === 0;
-    inViewer('next').disabled = currentPhoto === viewing.length - 1;
+    inViewer('next').disabled = currentPhoto === count - 1;
   }
 
   function refreshAuthorAvatar() {
