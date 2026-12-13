@@ -2,7 +2,8 @@ import { DurableObject } from 'cloudflare:workers';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { generateRequestDetails } from 'web-push';
 import {
-  listMoments, momentIdPattern, momentLifetime, readMomentPhoto, readMomentUpload, saveMoment, setupMoments,
+  listMoments, momentIdPattern, momentLifetime, readMomentAction, readMomentActivity,
+  readMomentPhoto, readMomentUpload, saveMoment, saveMomentActivity, setupMoments,
 } from './moments.js';
 
 const firebaseKeys = createRemoteJWKSet(
@@ -14,6 +15,7 @@ const testTtl = 120;
 const postBatchSize = 20;
 const sendBatchSize = 30;
 const momentPhotoRoute = new RegExp('^/moments/(' + momentIdPattern + ')/([0-2])/(thumb|photo)$');
+const momentActivityRoute = new RegExp('^/moments/(' + momentIdPattern + ')/(activity|like|comments)$');
 
 async function verifyAccount(request, project) {
   const token = request.headers.get('Authorization')?.match(/^Bearer ([\w.-]{1,4096})$/)?.[1];
@@ -72,12 +74,14 @@ export default {
     };
     const reply = (status) => new Response(null, { status, headers });
     const media = momentPhotoRoute.exec(path);
+    const activity = momentActivityRoute.exec(path);
     const moments = path === '/moments';
-    if (!moments && !media && !['/subscribe', '/unsubscribe', '/test'].includes(path)) return reply(404);
+    const isPush = ['/subscribe', '/unsubscribe', '/test'].includes(path);
+    if (!moments && !media && !activity && !isPush) return reply(404);
     if (request.method === 'OPTIONS') return reply(204);
-    const expected = moments ? ['GET', 'POST'] : media ? ['GET'] : ['POST'];
+    const expected = moments ? ['GET', 'POST'] : (media || activity?.[2] === 'activity') ? ['GET'] : ['POST'];
     if (!expected.includes(request.method)) return reply(405);
-    if (!moments && !media && (!env.VAPID_PRIVATE_KEY || !env.VAPID_PUBLIC_KEY)) return reply(503);
+    if (isPush && (!env.VAPID_PRIVATE_KEY || !env.VAPID_PUBLIC_KEY)) return reply(503);
     let uid;
     try {
       uid = await verifyAccount(request, env.FIREBASE_PROJECT);
@@ -96,6 +100,17 @@ export default {
       if (request.method === 'GET') return Response.json(await hub.moments(), { headers });
       const result = await hub.createMoment(request, uid);
       return result.moment ? Response.json(result.moment, { headers, status: result.code }) : reply(result.code);
+    }
+    if (activity) {
+      const [, id, action] = activity;
+      let result;
+      if (action === 'activity') result = await hub.momentActivity(id, uid);
+      else {
+        const data = await readMomentAction(request, action);
+        if (data.code) return reply(data.code);
+        result = await hub.changeMomentActivity(id, uid, action, data);
+      }
+      return result.activity ? Response.json(result.activity, { headers, status: result.code }) : reply(result.code);
     }
     const length = Number(request.headers.get('Content-Length'));
     if (!request.headers.get('Content-Type')?.startsWith('application/json') ||
@@ -156,6 +171,14 @@ export class PushHub extends DurableObject {
   async createMoment(request, uid) {
     const upload = await readMomentUpload(request);
     return upload.code ? upload : saveMoment(this.ctx.storage, uid, upload, Date.now());
+  }
+
+  momentActivity(id, uid) {
+    return readMomentActivity(this.sql, id, uid, Date.now());
+  }
+
+  changeMomentActivity(id, uid, action, data) {
+    return saveMomentActivity(this.ctx.storage, id, uid, action, data, Date.now());
   }
 
   subscribe(id, uid, subscription) {

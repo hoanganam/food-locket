@@ -28,7 +28,7 @@ import {
 import { DISTRICTS, matchDistrictFromText, nearestDistrictByCoords } from './districts.js?v=30';
 import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=27';
 import { createPostPushSettings } from './post-push.js?v=33';
-import { createMoments } from './moments.js?v=36';
+import { createMoments } from './moments.js?v=37';
 import { createSoundEffects } from './sound-effects.js?v=36';
 import { createLiveCamera, snapCameraPhoto } from './live-camera.js?v=36';
 

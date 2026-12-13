@@ -1,4 +1,5 @@
 import { createLiveCamera, makeCameraFrame } from './live-camera.js?v=36';
+import { createMomentActivity } from './moment-activity.js?v=37';
 import { POST_PUSH_URL } from './post-push-config.js?v=31';
 
 const photoLimit = 3;
@@ -83,7 +84,6 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
   let account = '';
   let moments = [];
   let listing;
-  let listError = '';
   let poll;
   let expiration;
   let collageVisible = false;
@@ -110,13 +110,15 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
       const token = await user.getIdToken();
       return await fetch(POST_PUSH_URL + '/moments' + path, {
         ...options,
-        headers: { Authorization: 'Bearer ' + token },
+        headers: { ...options.headers, Authorization: 'Bearer ' + token },
         signal: controller.signal,
       });
     } finally {
       clearTimeout(timer);
     }
   }
+
+  const activity = createMomentActivity({ viewer, request, getName });
 
   function cancelViewing() {
     viewerRequest++;
@@ -153,17 +155,10 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
 
   function render(animate = false) {
     const covers = coversFor(moments);
-    const people = new Set(moments.map(item => item.author)).size;
-    const count = moments.reduce((sum, item) => sum + item.photoCount, 0);
-    inSection('summary').textContent = !account
-      ? 'Đăng nhập để xem và đăng tin.'
-      : count ? `${people} người · ${count} ảnh` : listError || 'Chưa có tin trong 24 giờ qua.';
-    inSection('browse').classList.toggle('hidden', !count);
-    inSection('browse').textContent = `Xem tất cả ${count} ảnh`;
     const status = moments[0]?.status || '';
     inSection('caption').textContent = status;
     inSection('caption').classList.toggle('hidden', !status);
-    collage.classList.toggle('hidden', !count);
+    collage.classList.toggle('hidden', !covers.length);
     collage.dataset.count = String(covers.length);
 
     const keys = covers.map(({ item, number }) => item.id + '/' + number);
@@ -233,7 +228,6 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
         const data = await response.json();
         if (account !== user.uid) return;
         moments = data.filter(item => item.expiresAt > Date.now());
-        listError = '';
         render(moments.some(item => !firstIds.has(item.id)));
         scheduleExpiration();
         if (pendingNotification) {
@@ -242,9 +236,7 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
           openViewer(id);
         }
       } catch {
-        if (account !== user.uid) return;
-        listError = 'Chưa tải được tin. Mở lại tường để thử lại.';
-        render();
+        // Keep the current covers and retry on the next refresh.
       }
     })();
     listing = task;
@@ -256,7 +248,16 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
   }
 
   function updateViewerControls() {
-    inViewer('view-count').textContent = `${currentPhoto + 1} / ${viewing.length}`;
+    const { item, number } = viewing[currentPhoto];
+    const progress = inViewer('view-progress');
+    progress.setAttribute('aria-valuemin', '1');
+    progress.setAttribute('aria-valuemax', String(item.photoCount));
+    progress.setAttribute('aria-valuenow', String(number + 1));
+    progress.replaceChildren(...Array.from({ length: item.photoCount }, (_, index) => {
+      const segment = document.createElement('span');
+      segment.className = 'story-progress-seg' + (index <= number ? ' filled' : '');
+      return segment;
+    }));
     inViewer('prev').disabled = currentPhoto === 0;
     inViewer('next').disabled = currentPhoto === viewing.length - 1;
   }
@@ -269,15 +270,18 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
     const photo = viewing[index];
     const status = inViewer('view-status');
     viewer.querySelector('h2').textContent = photo.item.name;
+    inViewer('view-avatar').textContent = photo.item.name.charAt(0).toLocaleUpperCase('vi');
     inViewer('view-time').textContent = expiryLabel(photo.item);
     status.textContent = photo.item.status;
     status.classList.toggle('hidden', !photo.item.status);
     inViewer('view-message').textContent = 'Đang tải ảnh…';
     updateViewerControls();
     if (photo.item.expiresAt <= Date.now()) {
+      activity.reset();
       inViewer('view-message').textContent = 'Tin này đã hết hạn.';
       return;
     }
+    activity.show(photo.item.id);
     try {
       const url = await getPhoto(photo, 'photo');
       if (requestId !== viewerRequest || !viewer.open || photo.item.expiresAt <= Date.now()) {
@@ -294,14 +298,18 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
     }
   }
 
-  function openViewer(id = '', number = 0) {
-    viewing = allPhotos(moments.filter(item => item.expiresAt > Date.now()));
-    const index = id ? viewing.findIndex(photo => photo.item.id === id && photo.number === number) : 0;
-    if (!viewing.length || index < 0) {
+  function openViewer(id, number = 0) {
+    const photos = allPhotos(moments.filter(item => item.expiresAt > Date.now()));
+    const index = photos.findIndex(photo => photo.item.id === id && photo.number === number);
+    if (index < 0) {
       notify('Tin này đã hết hạn hoặc chưa tải được.');
       return;
     }
-    if (!viewer.open) viewer.showModal();
+    viewing = photos;
+    if (!viewer.open) {
+      activity.reset();
+      viewer.showModal();
+    }
     showPhoto(index);
   }
 
@@ -466,7 +474,6 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
   });
 
   inSection('new').addEventListener('click', openComposer);
-  inSection('browse').addEventListener('click', () => openViewer());
   inComposer('camera').addEventListener('click', () => liveCamera.open());
   inComposer('stop').addEventListener('click', liveCamera.stop);
   inComposer('snapshot').addEventListener('click', () => {
@@ -493,18 +500,35 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
   inViewer('close').addEventListener('click', () => viewer.close());
   inViewer('prev').addEventListener('click', () => showPhoto(currentPhoto - 1));
   inViewer('next').addEventListener('click', () => showPhoto(currentPhoto + 1));
-  viewer.addEventListener('close', cancelViewing);
+  viewer.addEventListener('close', () => {
+    if (viewer.open) return;
+    cancelViewing();
+    activity.reset();
+  });
+  viewer.addEventListener('cancel', event => {
+    if (!activity.commentsOpen) return;
+    event.preventDefault();
+    activity.closeComments();
+  });
   viewer.addEventListener('keydown', event => {
+    if (activity.commentsOpen) return;
     if (event.key === 'ArrowLeft') showPhoto(currentPhoto - 1);
     if (event.key === 'ArrowRight') showPhoto(currentPhoto + 1);
   });
   let swipeStart;
   const gesture = inViewer('view-gesture');
-  gesture.addEventListener('touchstart', event => { swipeStart = event.changedTouches[0].clientX; }, { passive: true });
+  gesture.addEventListener('touchstart', event => { swipeStart = event.changedTouches[0]; }, { passive: true });
   gesture.addEventListener('touchend', event => {
-    const distance = event.changedTouches[0].clientX - swipeStart;
-    if (Math.abs(distance) > 40) showPhoto(currentPhoto + (distance < 0 ? 1 : -1));
-  }, { passive: true });
+    if (!swipeStart) return;
+    const touch = event.changedTouches[0];
+    const distance = touch.clientX - swipeStart.clientX;
+    const vertical = touch.clientY - swipeStart.clientY;
+    swipeStart = null;
+    if (Math.abs(distance) <= Math.max(40, Math.abs(vertical))) return;
+    if (event.cancelable) event.preventDefault();
+    showPhoto(currentPhoto + (distance < 0 ? 1 : -1));
+  }, { passive: false });
+  gesture.addEventListener('touchcancel', () => { swipeStart = null; });
 
   if ('IntersectionObserver' in window) {
     const observer = new IntersectionObserver(entries => {
@@ -522,12 +546,12 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
     account = uid;
     listing = null;
     lastViewed = 0;
-    listError = '';
     moments = [];
     clearTimeout(expiration);
     clearCovers();
     if (composer.open) composer.close();
     if (viewer.open) viewer.close();
+    activity.reset();
     render();
     if (uid) refresh();
   }

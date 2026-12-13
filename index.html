@@ -20,7 +20,7 @@
     <link rel="manifest" href="./manifest.json?v=27" />
     <link id="appFavicon" rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=27" />
     <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=27" />
-    <link rel="stylesheet" href="./styles.css?v=36" />
+    <link rel="stylesheet" href="./styles.css?v=37" />
   </head>
   <body>
     <main class="app">
@@ -56,20 +56,10 @@
       <!-- HORIZONTAL OVAL STORY / DISTRICT STRIP -->
       <section id="storyStrip" class="story-strip" aria-label="Lọc nhanh theo quận"></section>
 
-      <section id="momentsSection" class="moments-section" aria-labelledby="momentsTitle">
-        <div class="moments-heading">
-          <div>
-            <h2 id="momentsTitle">Khoảnh khắc</h2>
-            <p data-moment-summary></p>
-          </div>
-          <span class="moments-time">24 giờ</span>
-        </div>
+      <section id="momentsSection" class="moments-section" aria-label="Tin 24h">
         <div class="moments-collage hidden" data-moment-collage></div>
         <p class="moments-caption hidden" data-moment-caption></p>
-        <div class="moments-actions">
-          <button class="subtle-btn hidden" type="button" data-moment-browse>Xem tất cả ảnh</button>
-          <button class="primary-pill-btn" type="button" data-moment-new>+ Tin 24h</button>
-        </div>
+        <button class="primary-pill-btn" type="button" data-moment-new>+ Tin 24h</button>
       </section>
 
       <!-- ACTIVE FILTER BAR -->
@@ -180,23 +170,53 @@
       </form>
     </dialog>
 
-    <dialog id="momentViewer" class="moment-dialog moment-viewer" aria-labelledby="momentViewerTitle">
-      <div class="modal-head">
-        <div>
-          <h2 id="momentViewerTitle" class="modal-title">Tin 24h</h2>
-          <p data-moment-view-time></p>
+    <dialog id="momentViewer" class="story-viewer-shell moment-viewer" aria-labelledby="momentViewerTitle">
+      <div class="story-progress-bars" data-moment-view-progress role="progressbar" aria-label="Ảnh trong tin"></div>
+      <div class="story-viewer-head">
+        <div class="story-viewer-author">
+          <div class="story-viewer-avatar" data-moment-view-avatar aria-hidden="true"></div>
+          <div class="story-viewer-meta">
+            <h2 id="momentViewerTitle" class="story-viewer-title">Tin 24h</h2>
+            <div class="story-viewer-sub" data-moment-view-time></div>
+          </div>
         </div>
-        <button class="close-btn" type="button" data-moment-close aria-label="Đóng xem tin">✕</button>
+        <button class="story-viewer-close" type="button" data-moment-close aria-label="Đóng xem tin" autofocus>✕</button>
       </div>
-      <div class="moment-view-photo" data-moment-view-gesture>
-        <img data-moment-view-image alt="" />
-        <p data-moment-view-message role="status"></p>
+      <div class="moment-view-body">
+        <div class="story-viewer-stage" data-moment-view-gesture>
+          <img class="story-viewer-img" data-moment-view-image alt="" />
+          <span data-moment-view-message role="status"></span>
+          <button class="story-tap-zone prev" type="button" data-moment-prev aria-label="Ảnh trước">‹</button>
+          <button class="story-tap-zone next" type="button" data-moment-next aria-label="Ảnh tiếp theo">›</button>
+          <div class="story-viewer-caption hidden" data-moment-view-status></div>
+        </div>
+        <section class="moment-comments" id="momentComments" data-moment-comments hidden aria-labelledby="momentCommentsTitle">
+          <div class="moment-comments-head">
+            <h3 id="momentCommentsTitle">Bình luận</h3>
+            <button class="story-viewer-close" type="button" data-moment-comments-close aria-label="Đóng bình luận">✕</button>
+          </div>
+          <ul class="moment-comments-list" data-moment-comments-list></ul>
+          <p class="moment-comments-message" data-moment-comments-message role="status"></p>
+          <form class="moment-comment-form" data-moment-comments-form>
+            <textarea data-moment-comment-input aria-label="Viết bình luận" placeholder="Viết bình luận…" maxlength="300" rows="2" required></textarea>
+            <button class="story-action-pill" type="submit" data-moment-comment-send disabled>Gửi</button>
+          </form>
+        </section>
       </div>
-      <p class="moments-caption hidden" data-moment-view-status></p>
-      <div class="moment-view-controls">
-        <button class="subtle-btn" type="button" data-moment-prev aria-label="Ảnh trước">←</button>
-        <span data-moment-view-count aria-live="polite"></span>
-        <button class="subtle-btn" type="button" data-moment-next aria-label="Ảnh tiếp theo">→</button>
+      <p class="moment-activity-message" data-moment-activity-message role="status"></p>
+      <div class="story-viewer-actions">
+        <button class="story-action-pill" type="button" data-moment-like aria-pressed="false" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+          </svg>
+          <span data-moment-like-label>Thả tim</span>
+        </button>
+        <button class="story-action-pill" type="button" data-moment-comments-toggle aria-controls="momentComments" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8 8 0 0 1 8 8v.5z" />
+          </svg>
+          <span data-moment-comments-label>Bình luận</span>
+        </button>
       </div>
     </dialog>
 
@@ -591,6 +611,6 @@
       <img id="lightboxImg" class="lightbox-img" alt="Xem ảnh lớn" />
     </div>
 
-    <script type="module" src="./app.js?v=36"></script>
+    <script type="module" src="./app.js?v=37"></script>
   </body>
 </html>
