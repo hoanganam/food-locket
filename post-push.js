@@ -11,7 +11,7 @@ function getApplicationServerKey() {
   return Uint8Array.from(atob(base64), character => character.charCodeAt(0));
 }
 
-export function createPostPushSettings({ button, status, getUser }) {
+export function createPostPushSettings({ button, testButton, status, getUser }) {
   const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -26,8 +26,8 @@ export function createPostPushSettings({ button, status, getUser }) {
   let displayedThrough = 0;
   let viewedThrough = 0;
 
-  function sendViewed() {
-    if (!registration?.active || displayedThrough <= viewedThrough) return;
+  function sendViewed(force = false) {
+    if (!registration?.active || (!force && displayedThrough <= viewedThrough)) return;
     registration.active.postMessage({ type: 'food-locket-feed-viewed', through: displayedThrough });
     viewedThrough = displayedThrough;
   }
@@ -38,6 +38,8 @@ export function createPostPushSettings({ button, status, getUser }) {
     const enabled = subscription && user?.uid === getPreferredAccount() && permission === 'granted';
     button.disabled = true;
     button.textContent = 'Bật thông báo';
+    testButton.hidden = !enabled;
+    testButton.disabled = busy;
     if (isIOS && !installed) {
       status.textContent = 'Mở Food Locket từ Màn hình chính trên iPhone để bật thông báo.';
     } else if (!supported) {
@@ -99,6 +101,7 @@ export function createPostPushSettings({ button, status, getUser }) {
         body: JSON.stringify(device.toJSON()),
         signal: controller.signal,
       });
+      if (action === 'test') return response.status;
       if (!response.ok) throw new Error('Notification registration failed');
     } finally {
       clearTimeout(timer);
@@ -189,12 +192,37 @@ export function createPostPushSettings({ button, status, getUser }) {
     }
   });
 
+  testButton.addEventListener('click', async () => {
+    const user = getUser();
+    if (busy || !subscription || !user || user.uid !== getPreferredAccount() ||
+        Notification.permission !== 'granted') return;
+    busy = true;
+    update();
+    try {
+      const result = await requestChange('test', subscription, user);
+      if (result === 204) {
+        feedback = 'Đã lên lịch gửi thử. Về Màn hình chính và chờ khoảng một phút.';
+      } else if (result === 429) {
+        feedback = 'Đã yêu cầu gửi thử gần đây. Bạn chờ khoảng một phút rồi kiểm tra nhé.';
+      } else if (result === 404) {
+        feedback = 'Thiết bị chưa có đăng ký hợp lệ. Hãy tắt rồi bật lại thông báo.';
+      } else {
+        feedback = 'Chưa gửi được thông báo thử. Bạn có thể thử lại.';
+      }
+    } catch {
+      feedback = 'Chưa gửi được thông báo thử. Bạn có thể thử lại.';
+    } finally {
+      busy = false;
+      update();
+    }
+  });
+
   refresh();
   return {
     refresh,
-    markFeedViewed(timestamp) {
+    markFeedViewed(timestamp, force = false) {
       displayedThrough = Math.max(displayedThrough, timestamp);
-      sendViewed();
+      sendViewed(force);
     },
   };
 }

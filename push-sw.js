@@ -67,17 +67,20 @@ self.addEventListener('push', event => {
     const count = await updateUnread(current => {
       const unread = new Map(current.posts.map(post => [post.id, post]));
       for (const post of posts) {
-        if (post.at > current.through) unread.set(post.id, post);
+        if (post.test === true || post.at > current.through) unread.set(post.id, post);
       }
       return { through: current.through, posts: [...unread.values()].sort((a, b) => a.at - b.at).slice(-maxUnread) };
     }).catch(() => posts.length || null);
     const tag = posts.length ? 'food-locket-post-' + posts.at(-1).id : 'food-locket-post';
+    const test = posts[0]?.test === true;
     const at = posts.reduce((newest, post) => Math.max(newest, post.at), 0);
     await Promise.all([
       self.registration.showNotification('Food Locket', {
-        body: posts.length > 1 ? 'Bạn bè vừa đăng ' + posts.length + ' bài mới.' : 'Bạn bè vừa đăng bài mới.',
+        body: test
+          ? 'Thông báo thử. Kiểm tra số đỏ trên biểu tượng Food Locket ở Màn hình chính.'
+          : posts.length > 1 ? 'Bạn bè vừa đăng ' + posts.length + ' bài mới.' : 'Bạn bè vừa đăng bài mới.',
         icon: new URL('icon-180.png', self.registration.scope).href,
-        data: { at },
+        data: { at, test },
         tag,
       }),
       count === null ? Promise.resolve() : setBadge(count),
@@ -89,16 +92,19 @@ self.addEventListener('message', event => {
   const type = event.data?.type;
   const reset = type === 'food-locket-reset-badge';
   const through = event.data?.through;
-  if (!reset && (type !== 'food-locket-feed-viewed' || !Number.isFinite(through) || through <= 0)) return;
+  if (!reset && (type !== 'food-locket-feed-viewed' || !Number.isFinite(through) || through < 0)) return;
   event.waitUntil(queueUpdate(async () => {
     const count = await updateUnread(current => {
       const readThrough = reset ? Date.now() : Math.max(current.through, through);
-      return { through: readThrough, posts: reset ? [] : current.posts.filter(post => post.at > readThrough) };
+      return {
+        through: readThrough,
+        posts: reset ? [] : current.posts.filter(post => !post.test && post.at > readThrough),
+      };
     });
     await setBadge(count);
     const notifications = await self.registration.getNotifications();
     for (const notification of notifications) {
-      if (notification.tag.startsWith('food-locket-post') && (reset || notification.data?.at <= through)) {
+      if (notification.tag.startsWith('food-locket-post') && (reset || notification.data?.test || notification.data?.at <= through)) {
         notification.close();
       }
     }

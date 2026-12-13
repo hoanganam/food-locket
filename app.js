@@ -27,7 +27,7 @@ import {
 } from './config-utils.js?v=30';
 import { DISTRICTS, matchDistrictFromText, nearestDistrictByCoords } from './districts.js?v=30';
 import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=27';
-import { createPostPushSettings } from './post-push.js?v=31';
+import { createPostPushSettings } from './post-push.js?v=32';
 
 const DEFAULT_APP_ICON_URL = './icon-180.png?v=27';
 const TOPBAR_NOTIF_ROTATE_MS = 700;
@@ -226,6 +226,7 @@ const el = {
   pinError: document.getElementById('pinError'),
   profileModal: document.getElementById('profileModal'),
   postPushBtn: document.getElementById('postPushBtn'),
+  postPushTestBtn: document.getElementById('postPushTestBtn'),
   postPushStatus: document.getElementById('postPushStatus'),
   closeProfileBtn: document.getElementById('closeProfileBtn'),
   profileAvatarPreviewBtn: document.getElementById('profileAvatarPreviewBtn'),
@@ -625,10 +626,10 @@ function rebuildCommentsIndex() {
   state.commentsBySpot = map;
 }
 
-function markPostNotificationsViewed() {
+function markPostNotificationsViewed(force = false) {
   if (document.visibilityState === 'visible' && el.profileModal.classList.contains('hidden') &&
       state.activeTab === 'feed' && !state.onlyLiked && !state.districtFilter) {
-    postPushSettings.markFeedViewed(state.confirmedPostAt);
+    postPushSettings.markFeedViewed(state.confirmedPostAt, force);
   }
 }
 
@@ -3727,7 +3728,7 @@ function wireEvents() {
   // Profile & Settings
   const closeProfile = () => {
     el.profileModal.classList.add('hidden');
-    markPostNotificationsViewed();
+    markPostNotificationsViewed(true);
   };
   el.closeProfileBtn.addEventListener('click', closeProfile);
   el.profileModal.addEventListener('click', (e) => {
@@ -3944,6 +3945,7 @@ function wireEvents() {
 // Init
 const postPushSettings = createPostPushSettings({
   button: el.postPushBtn,
+  testButton: el.postPushTestBtn,
   status: el.postPushStatus,
   getUser: () => {
     const user = state.auth?.currentUser;
@@ -3953,7 +3955,7 @@ const postPushSettings = createPostPushSettings({
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     postPushSettings.refresh();
-    markPostNotificationsViewed();
+    markPostNotificationsViewed(true);
   }
 });
 navigator.serviceWorker?.addEventListener('message', event => {
@@ -3962,6 +3964,7 @@ navigator.serviceWorker?.addEventListener('message', event => {
   state.districtFilter = '';
   state.onlyLiked = false;
   switchTab('feed');
+  markPostNotificationsViewed(true);
 });
 updateAvatarBadge();
 renderDistrictOptions();

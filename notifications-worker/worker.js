@@ -7,6 +7,7 @@ const firebaseKeys = createRemoteJWKSet(
 );
 const minute = 60_000;
 const pushTtl = 24 * 60 * 60;
+const testTtl = 120;
 const postBatchSize = 20;
 const sendBatchSize = 30;
 
@@ -66,7 +67,7 @@ export default {
       Vary: 'Origin',
     };
     const reply = (status) => new Response(null, { status, headers });
-    if (!['/subscribe', '/unsubscribe'].includes(path)) return reply(404);
+    if (!['/subscribe', '/unsubscribe', '/test'].includes(path)) return reply(404);
     if (request.method === 'OPTIONS') return reply(204);
     if (request.method !== 'POST') return reply(405);
     if (!env.VAPID_PRIVATE_KEY || !env.VAPID_PUBLIC_KEY) return reply(503);
@@ -89,6 +90,7 @@ export default {
     if (!subscription) return reply(400);
     const id = await subscriptionId(subscription);
     const hub = env.PUSH_HUB.getByName('food-locket');
+    if (path === '/test') return reply(await hub.queueTest(id, uid, subscription.keys));
     const status = path === '/subscribe'
       ? await hub.subscribe(id, uid, subscription)
       : await hub.unsubscribe(id, uid, subscription.keys);
@@ -119,6 +121,10 @@ export class PushHub extends DurableObject {
       );
       CREATE INDEX IF NOT EXISTS deliveries_due ON deliveries(due, id);
       CREATE INDEX IF NOT EXISTS deliveries_subscription ON deliveries(subscription_id);
+      CREATE TABLE IF NOT EXISTS test_requests (
+        subscription_id TEXT PRIMARY KEY REFERENCES subscriptions(id) ON DELETE CASCADE,
+        requested_at INTEGER NOT NULL
+      );
     `);
   }
 
@@ -143,6 +149,21 @@ export class PushHub extends DurableObject {
     if (stored && (stored.uid === uid || matchingKeys(JSON.parse(stored.data).keys, keys))) {
       this.sql.exec('DELETE FROM subscriptions WHERE id = ?', id);
     }
+    return 204;
+  }
+
+  queueTest(id, uid, keys) {
+    const stored = this.sql.exec('SELECT data FROM subscriptions WHERE id = ? AND uid = ?', id, uid).toArray()[0];
+    if (!stored || !matchingKeys(JSON.parse(stored.data).keys, keys)) return 404;
+
+    const now = Date.now();
+    const prior = this.sql.exec('SELECT requested_at FROM test_requests WHERE subscription_id = ?', id).toArray()[0];
+    if (prior && now - prior.requested_at < 90_000) return 429;
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec('INSERT OR REPLACE INTO test_requests VALUES (?, ?)', id, now);
+      this.sql.exec('INSERT INTO deliveries (subscription_id, posts, due) VALUES (?, ?, ?)',
+        id, JSON.stringify([{ id: 'food-locket-push-test', at: now, test: true }]), now + 6000);
+    });
     return 204;
   }
 
@@ -229,7 +250,8 @@ export class PushHub extends DurableObject {
     `, job.id).toArray()[0];
     if (!current) return;
     const subscription = JSON.parse(current.data);
-    const posts = JSON.parse(job.posts).filter(post => post.at >= now - pushTtl * 1000);
+    const posts = JSON.parse(job.posts).filter(post => post.at >= now - (post.test ? testTtl : pushTtl) * 1000);
+    const test = posts[0]?.test === true;
     if (!posts.length) {
       this.sql.exec('DELETE FROM deliveries WHERE id = ?', job.id);
       return;
@@ -237,7 +259,7 @@ export class PushHub extends DurableObject {
     let status = 503;
     try {
       const request = generateRequestDetails(subscription, JSON.stringify({ posts }), {
-        TTL: pushTtl,
+        TTL: test ? testTtl : pushTtl,
         vapidDetails: {
           subject: this.env.VAPID_SUBJECT,
           publicKey: this.env.VAPID_PUBLIC_KEY,

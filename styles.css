@@ -1845,6 +1845,14 @@ body.toast-open #topbarNotifPill {
   line-height: 1.4;
 }
 
+.profile-notifications button + button {
+  margin-top: 8px;
+}
+
+.profile-notifications button[hidden] {
+  display: none;
+}
+
 .profile-notifications button:disabled {
   opacity: 0.5;
   cursor: default;
