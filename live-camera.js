@@ -19,10 +19,15 @@ export function createLiveCamera({ video, canOpen, useNative, onChange, onMessag
     stateChanged();
   }
 
-  async function open() {
+  async function open({ automatic = false } = {}) {
     if (stream || opening || !canOpen()) return;
     if (!navigator.mediaDevices?.getUserMedia) {
-      useNative();
+      if (automatic) {
+        onFallback();
+        onMessage('Bạn có thể dùng camera máy hoặc chọn ảnh để tiếp tục.');
+      } else {
+        useNative();
+      }
       return;
     }
 
@@ -72,12 +77,28 @@ export function createLiveCamera({ video, canOpen, useNative, onChange, onMessag
   };
 }
 
-export function snapCameraPhoto(video) {
-  const scale = Math.min(1, 1080 / Math.max(video.videoWidth, video.videoHeight));
+export function makeCameraFrame(video) {
+  const width = video.videoWidth;
+  const height = video.videoHeight;
+  if (!width || !height) throw new Error('Camera chưa sẵn sàng. Bạn thử lại nhé.');
+
+  const unit = Math.max(1, Math.floor(Math.min(width / 4, height / 5, 1080 / 5)));
+  const cropHeight = Math.min(height, width * 5 / 4);
+  const cropWidth = cropHeight * 4 / 5;
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  canvas.width = unit * 4;
+  canvas.height = unit * 5;
+
+  // Match the centered 4:5 crop in the viewfinder.
+  canvas.getContext('2d').drawImage(video,
+    (width - cropWidth) / 2, (height - cropHeight) / 2, cropWidth, cropHeight,
+    0, 0, canvas.width, canvas.height
+  );
+  return canvas;
+}
+
+export function snapCameraPhoto(video) {
+  const canvas = makeCameraFrame(video);
   return new Promise((resolve, reject) => {
     canvas.toBlob(blob => {
       if (blob) resolve(blob);

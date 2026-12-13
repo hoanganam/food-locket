@@ -28,8 +28,8 @@ import {
 import { DISTRICTS, matchDistrictFromText, nearestDistrictByCoords } from './districts.js?v=30';
 import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=27';
 import { createPostPushSettings } from './post-push.js?v=33';
-import { createMoments } from './moments.js?v=34';
-import { createLiveCamera, snapCameraPhoto } from './live-camera.js?v=34';
+import { createMoments } from './moments.js?v=35';
+import { createLiveCamera, snapCameraPhoto } from './live-camera.js?v=35';
 
 const DEFAULT_APP_ICON_URL = './icon-180.png?v=27';
 const TOPBAR_NOTIF_ROTATE_MS = 700;
@@ -2701,8 +2701,15 @@ function setCoords(coords) {
   el.locateBtn.classList.toggle('pinned', Boolean(coords));
 }
 
+function updateCapturePreviewShape() {
+  const { naturalWidth, naturalHeight, complete } = el.previewImg;
+  const isPortrait = complete && naturalHeight > 0 && naturalWidth * 5 === naturalHeight * 4;
+  el.captureBox.classList.toggle('is-portrait', isPortrait);
+}
+
 function renderCapturePhotos() {
   if (!state.photos.length) {
+    el.captureBox.classList.remove('is-portrait');
     state.activePhotoIdx = 0;
     el.previewImg.src = '';
     el.previewImg.classList.add('hidden');
@@ -2717,6 +2724,7 @@ function renderCapturePhotos() {
 
   state.activePhotoIdx = Math.max(0, Math.min(state.photos.length - 1, state.activePhotoIdx));
   el.previewImg.src = state.photos[state.activePhotoIdx];
+  updateCapturePreviewShape();
   el.previewImg.classList.remove('hidden');
   el.capturePrompt.classList.add('hidden');
   el.retakeBtn.classList.remove('hidden');
@@ -2784,6 +2792,11 @@ function openCaptureModal() {
   el.spotLiveNative.classList.add('hidden');
   el.spotLiveMessage.textContent = '';
   el.captureModal.classList.remove('hidden');
+  el.captureModal.querySelector('.modal-sheet').scrollTop = 0;
+  if (!state.photos.length) {
+    state.replaceActivePhoto = false;
+    spotCamera.open({ automatic: true });
+  }
 }
 
 function openEditModal(spot) {
@@ -3944,6 +3957,7 @@ function wireEvents() {
     state.replaceActivePhoto = false;
     spotCamera.open();
   };
+  el.previewImg.addEventListener('load', updateCapturePreviewShape);
   el.captureBox.addEventListener('click', event => {
     if (event.target !== el.retakeBtn) startSpotCamera();
   });
@@ -4388,8 +4402,8 @@ const spotCamera = createLiveCamera({
   onMessage: message => { el.spotLiveMessage.textContent = message; },
   onFallback: () => el.spotLiveNative.classList.remove('hidden'),
   onChange: () => {
-    el.captureBox.classList.toggle('is-live', spotCamera.live);
-    el.spotLiveControls.classList.toggle('hidden', !spotCamera.live);
+    el.captureBox.classList.toggle('hidden', spotCamera.busy);
+    el.spotLiveControls.classList.toggle('hidden', !spotCamera.busy);
     el.spotLiveTake.disabled = !spotCamera.ready;
     if (spotCamera.live) el.spotLiveNative.classList.add('hidden');
   },

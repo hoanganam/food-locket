@@ -1,4 +1,4 @@
-import { createLiveCamera } from './live-camera.js?v=34';
+import { createLiveCamera, makeCameraFrame } from './live-camera.js?v=35';
 import { POST_PUSH_URL } from './post-push-config.js?v=31';
 
 const photoLimit = 3;
@@ -328,10 +328,13 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
       wrap.append(image, remove);
       files.appendChild(wrap);
     });
-    inComposer('camera').disabled = liveCamera.busy || working || submitting || full;
+    inComposer('viewfinder').classList.toggle('hidden', !liveCamera.busy);
+    inComposer('camera').classList.toggle('hidden', liveCamera.busy);
+    inComposer('camera').textContent = draft.length ? 'Chụp thêm' : 'Mở camera';
+    inComposer('camera').disabled = working || submitting || full;
     inComposer('choose').disabled = working || submitting || full;
     inComposer('native').disabled = working || submitting || full;
-    inComposer('snapshot').classList.toggle('hidden', !liveCamera.live);
+    if (liveCamera.live) inComposer('native').classList.add('hidden');
     inComposer('snapshot').disabled = !liveCamera.ready || working || submitting || full;
     inComposer('submit').disabled = working || submitting || !draft.length;
     inComposer('close').disabled = submitting;
@@ -351,8 +354,10 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
     draftId = crypto.randomUUID();
     inComposer('message').textContent = '';
     inComposer('native').classList.add('hidden');
-    updateDraft();
     composer.showModal();
+    composer.scrollTop = 0;
+    updateDraft();
+    liveCamera.open({ automatic: true });
   }
 
   async function addPhotos(produce) {
@@ -459,12 +464,14 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
 
   inSection('new').addEventListener('click', openComposer);
   inSection('browse').addEventListener('click', () => openViewer());
-  inComposer('camera').addEventListener('click', liveCamera.open);
+  inComposer('camera').addEventListener('click', () => liveCamera.open());
+  inComposer('stop').addEventListener('click', liveCamera.stop);
   inComposer('snapshot').addEventListener('click', () => {
     if (!liveCamera.ready) return;
     addPhotos(async append => {
       try {
-        append(await createDraftPhoto(camera, camera.videoWidth, camera.videoHeight));
+        const frame = makeCameraFrame(camera);
+        append(await createDraftPhoto(frame, frame.width, frame.height));
       } finally {
         liveCamera.stop();
       }

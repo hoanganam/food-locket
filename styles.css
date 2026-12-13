@@ -3041,16 +3041,6 @@ body.toast-open #topbarNotifPill {
 .moment-dialog::backdrop { background: #0007; }
 .moment-dialog .modal-title { margin: 0; }
 .moment-dialog textarea { display: block; width: 100%; resize: vertical; min-height: 56px; }
-.moment-camera {
-  display: block;
-  width: 100%;
-  max-height: 38vh;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  margin-bottom: 8px;
-  border-radius: 16px;
-  background: #201c1b;
-}
 .moment-camera-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
 .moment-camera-actions button { min-height: 42px; }
 .moment-photo-list { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -3083,16 +3073,85 @@ body.toast-open #topbarNotifPill {
 .moment-view-controls { margin-top: 12px; }
 .moment-view-controls button { min-width: 44px; min-height: 44px; }
 
-.spot-live-video {
+.camera-viewfinder,
+.capture-box.is-portrait {
+  position: relative;
+  width: min(100%, 368px);
+  width: min(100%, 368px, max(175px, 50dvh));
+  aspect-ratio: 4 / 5;
+  margin: 0 auto 10px;
+}
+
+.camera-viewfinder {
+  overflow: hidden;
+  border-radius: 24px;
+  background: #201c1b;
+}
+
+.camera-video {
   position: absolute;
   inset: 0;
-  z-index: 4;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  background: #201c1b;
+  object-position: center;
 }
-.capture-box.is-live :is(.capture-prompt, .capture-preview, .retake-btn) { visibility: hidden; }
+
+.camera-controls {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  justify-items: center;
+  padding: 34px 12px 16px;
+  background: linear-gradient(transparent, #0009);
+  pointer-events: none;
+}
+
+.camera-shutter {
+  display: grid;
+  place-items: center;
+  width: 66px;
+  height: 66px;
+  margin: 0;
+  padding: 4px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #0003;
+  box-shadow: 0 2px 8px #0006;
+  color: #fff;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform .12s ease;
+}
+
+.camera-shutter::before {
+  content: '';
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: currentColor;
+}
+
+.camera-shutter:active { transform: scale(.92); }
+.camera-shutter:disabled { opacity: .5; cursor: default; }
+
+.camera-stop {
+  position: absolute;
+  inset: 9px 9px auto auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: #0009;
+  color: #fff;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .camera-shutter { transition: none; }
+}
 
 .topbar-notif-pill.is-comment-preview {
   min-height: 36px;
