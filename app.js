@@ -1014,7 +1014,7 @@ function renderEatTodayModal() {
     nextBtn.type = 'button';
     nextBtn.className = 'submit-pill';
     nextBtn.style.marginTop = '0';
-    nextBtn.innerHTML = `${ICON_SVG.shuffle} <span>Gợi ý quán khác (${state.eatTodayIdx + 1}/${state.eatTodayItems.length})</span>`;
+    nextBtn.innerHTML = `${ICON_SVG.shuffle} <span>Gợi ý quán khác</span>`;
     nextBtn.addEventListener('click', () => {
       state.eatTodayIdx = (state.eatTodayIdx + 1) % state.eatTodayItems.length;
       renderEatTodayModal();
