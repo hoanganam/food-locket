@@ -28,8 +28,9 @@ import {
 import { DISTRICTS, matchDistrictFromText, nearestDistrictByCoords } from './districts.js?v=30';
 import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=27';
 import { createPostPushSettings } from './post-push.js?v=33';
-import { createMoments } from './moments.js?v=35';
-import { createLiveCamera, snapCameraPhoto } from './live-camera.js?v=35';
+import { createMoments } from './moments.js?v=36';
+import { createSoundEffects } from './sound-effects.js?v=36';
+import { createLiveCamera, snapCameraPhoto } from './live-camera.js?v=36';
 
 const DEFAULT_APP_ICON_URL = './icon-180.png?v=27';
 const TOPBAR_NOTIF_ROTATE_MS = 700;
@@ -135,6 +136,7 @@ const state = {
   commentPreview: null,
   commentPreviewQueue: [],
   commentPreviewSeen: new Set(),
+  commentPreviewReceivedSnapshot: false,
   commentPreviewTimer: null,
   activeTab: 'feed',
   districtFilter: '',
@@ -165,7 +167,7 @@ const state = {
 };
 
 const el = {
-  menuDistrictBtn: document.getElementById('menuDistrictBtn'),
+  topbarCenter: document.getElementById('topbarCenter'),
   brandResetBtn: document.getElementById('brandResetBtn'),
   topbarNotifPill: document.getElementById('topbarNotifPill'),
   topbarNotifSlide: document.getElementById('topbarNotifSlide'),
@@ -208,6 +210,7 @@ const el = {
   spotLiveVideo: document.getElementById('spotLiveVideo'),
   spotLiveControls: document.getElementById('spotLiveControls'),
   spotLiveTake: document.getElementById('spotLiveTake'),
+  spotLiveSwitch: document.getElementById('spotLiveSwitch'),
   spotLiveStop: document.getElementById('spotLiveStop'),
   spotLiveMessage: document.getElementById('spotLiveMessage'),
   spotLiveNative: document.getElementById('spotLiveNative'),
@@ -262,6 +265,7 @@ const el = {
   pinConfirmBtn: document.getElementById('pinConfirmBtn'),
   pinError: document.getElementById('pinError'),
   profileModal: document.getElementById('profileModal'),
+  appSoundBtn: document.getElementById('appSoundBtn'),
   postPushBtn: document.getElementById('postPushBtn'),
   postPushStatus: document.getElementById('postPushStatus'),
   closeProfileBtn: document.getElementById('closeProfileBtn'),
@@ -376,16 +380,18 @@ function hasOpenModal() {
   );
 }
 
+function syncTopbarDisplay() {
+  const showToast = !el.toast.classList.contains('hidden');
+  const showNotification = !el.topbarNotifPill.classList.contains('hidden');
+  const display = showToast ? 'toast' : showNotification ? 'notification' : 'brand';
+  el.topbarCenter.dataset.display = display;
+  el.brandResetBtn.inert = display !== 'brand';
+  el.topbarNotifPill.inert = display !== 'notification';
+}
+
 function showToast(message, variant = 'default', durationMs = 2800) {
-  const floating = hasOpenModal();
   el.toast.replaceChildren();
-  el.toast.className = [
-    'toast',
-    variant === 'success' ? 'success' : '',
-    floating ? 'toast-floating' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  el.toast.className = variant === 'success' ? 'toast success' : 'toast';
   if (variant === 'success') {
     const check = document.createElement('span');
     check.className = 'toast-check';
@@ -396,16 +402,18 @@ function showToast(message, variant = 'default', durationMs = 2800) {
   text.className = 'toast-text';
   text.textContent = message;
   el.toast.appendChild(text);
-  el.toast.classList.remove('hidden');
-  document.body.classList.toggle('toast-open', !floating);
-  if (!floating && state.commentPreview) {
-    state.commentPreviewQueue.unshift(state.commentPreview.id);
+  void el.toast.offsetWidth;
+  el.toast.classList.add('roll-in');
+  document.body.classList.toggle('toast-over-sheet', hasOpenModal());
+  syncTopbarDisplay();
+  if (state.commentPreview) {
+    state.commentPreviewQueue.unshift({ id: state.commentPreview.id, audible: false });
     stopCommentPreview();
   }
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     el.toast.classList.add('hidden');
-    document.body.classList.remove('toast-open');
+    document.body.classList.remove('toast-over-sheet');
     syncTopbarNotifTicker();
   }, durationMs);
 }
@@ -1371,12 +1379,14 @@ function isCommentNotification(notif) {
 
 function queueCommentPreviews() {
   const now = Date.now();
+  const audible = state.commentPreviewReceivedSnapshot && !document.hidden;
+  state.commentPreviewReceivedSnapshot = true;
   for (const notif of [...state.notifications].reverse()) {
     if (state.commentPreviewSeen.has(notif.id)) continue;
     state.commentPreviewSeen.add(notif.id);
     if (!notif.read && isCommentNotification(notif) &&
         now - notif.createdAtMs <= COMMENT_PREVIEW_RECENT_MS) {
-      state.commentPreviewQueue.push(notif.id);
+      state.commentPreviewQueue.push({ id: notif.id, audible });
     }
   }
 }
@@ -1390,19 +1400,19 @@ function stopCommentPreview() {
 function syncTopbarNotifTicker() {
   const now = Date.now();
   if (state.commentPreview?.read) stopCommentPreview();
-  if (!state.commentPreview && !document.hidden && !document.body.classList.contains('toast-open')) {
+  if (!state.commentPreview && !document.hidden && el.toast.classList.contains('hidden')) {
     while (state.commentPreviewQueue.length) {
-      const next = state.commentPreviewQueue.shift();
-      const preview = state.notifications.find(notif => notif.id === next);
+      const { id, audible } = state.commentPreviewQueue.shift();
+      const preview = state.notifications.find(notif => notif.id === id);
       if (!preview || preview.read || now - preview.createdAtMs > COMMENT_PREVIEW_RECENT_MS) continue;
       stopTopbarNotifTimer();
       state.topbarNotifWasVisible = false;
       state.commentPreview = preview;
-      el.brandResetBtn.classList.add('hidden');
       el.topbarNotifPill.classList.remove('hidden');
       el.topbarNotifPill.classList.add('is-comment-preview');
       el.topbarNotifText.setAttribute('aria-live', 'polite');
       renderTopbarNotifSlide(preview, { animateHop: true });
+      if (audible) soundEffects.play('comment');
       state.commentPreviewTimer = setTimeout(() => {
         stopCommentPreview();
         syncTopbarNotifTicker();
@@ -1410,7 +1420,10 @@ function syncTopbarNotifTicker() {
       break;
     }
   }
-  if (state.commentPreview) return;
+  if (state.commentPreview) {
+    syncTopbarDisplay();
+    return;
+  }
 
   el.topbarNotifPill.classList.remove('is-comment-preview');
   el.topbarNotifText.removeAttribute('aria-live');
@@ -1420,11 +1433,10 @@ function syncTopbarNotifTicker() {
     state.topbarNotifIdx = 0;
     state.topbarNotifWasVisible = false;
     el.topbarNotifPill.classList.add('hidden');
-    el.brandResetBtn.classList.remove('hidden');
+    syncTopbarDisplay();
     return;
   }
 
-  el.brandResetBtn.classList.add('hidden');
   if (!state.topbarNotifWasVisible) {
     state.topbarNotifWasVisible = true;
     state.topbarNotifIdx = 0;
@@ -1435,6 +1447,7 @@ function syncTopbarNotifTicker() {
   }
 
   renderTopbarNotifSlide(unread[state.topbarNotifIdx], { animateHop: false });
+  syncTopbarDisplay();
 
   if (unread.length > 1) {
     if (!state.topbarNotifTimer) {
@@ -1692,6 +1705,7 @@ function subscribeNotifications() {
     stopCommentPreview();
     state.commentPreviewQueue = [];
     state.commentPreviewSeen.clear();
+    state.commentPreviewReceivedSnapshot = false;
     state.notifications = [];
     updateNotifBadge();
   }
@@ -3862,15 +3876,14 @@ async function copyAppLink() {
 }
 
 function wireEvents() {
-  el.menuDistrictBtn.addEventListener('click', () =>
-    switchTab(state.activeTab === 'explore' ? 'feed' : 'explore')
-  );
-  el.brandResetBtn.addEventListener('click', () => {
+  const goToHome = () => {
     state.districtFilter = '';
     state.onlyLiked = false;
     switchTab('feed');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  });
+    const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    window.scrollTo({ top: 0, behavior });
+  };
+  el.brandResetBtn.addEventListener('click', goToHome);
   el.topbarNotifPill.addEventListener('click', () => {
     if (state.commentPreview) {
       const preview = state.commentPreview;
@@ -3910,7 +3923,7 @@ function wireEvents() {
     }, { rootMargin: '0px 0px 420px' });
     observer.observe(el.feedPager);
   }
-  el.dockFeedBtn.addEventListener('click', () => switchTab('feed'));
+  el.dockFeedBtn.addEventListener('click', goToHome);
   el.dockExploreBtn.addEventListener('click', () => switchTab('explore'));
   el.dockAddBtn.addEventListener('click', openCaptureModal);
   const openProfile = () => {
@@ -3975,11 +3988,13 @@ function wireEvents() {
   el.spotLiveTake.addEventListener('click', async () => {
     if (!spotCamera.ready) return;
     el.spotLiveTake.disabled = true;
+    el.spotLiveSwitch.disabled = true;
     const replace = state.replaceActivePhoto;
     try {
       const photo = await snapCameraPhoto(el.spotLiveVideo);
       if (!spotCamera.live) return;
       spotCamera.stop();
+      soundEffects.play('shutter');
       await handleFilesSelected([photo], { replace });
     } catch (error) {
       spotCamera.stop();
@@ -4369,6 +4384,7 @@ function wireEvents() {
       state.onlyLiked = false;
       switchTab('feed');
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (!isEditing) soundEffects.play('published');
       showToast(
         isEditing
           ? `Cập nhật quán thành công! (${savedName})`
@@ -4397,6 +4413,7 @@ function getSignedInUser() {
 
 const spotCamera = createLiveCamera({
   video: el.spotLiveVideo,
+  switchButton: el.spotLiveSwitch,
   canOpen: () => !el.captureModal.classList.contains('hidden') && !state.isSubmitting,
   useNative: () => el.cameraInput.click(),
   onMessage: message => { el.spotLiveMessage.textContent = message; },
@@ -4409,6 +4426,7 @@ const spotCamera = createLiveCamera({
   },
 });
 
+const soundEffects = createSoundEffects(el.appSoundBtn);
 const moments = createMoments({
   section: el.momentsSection,
   composer: el.momentComposer,
@@ -4420,6 +4438,7 @@ const moments = createMoments({
     else ensureSignedIn().then(callback).catch(() => showToast('Chưa kết nối được tài khoản, bạn thử lại nhé.'));
   },
   notify: showToast,
+  playSound: soundEffects.play,
 });
 
 const postPushSettings = createPostPushSettings({

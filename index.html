@@ -20,21 +20,13 @@
     <link rel="manifest" href="./manifest.json?v=27" />
     <link id="appFavicon" rel="icon" type="image/png" sizes="180x180" href="./icon-180.png?v=27" />
     <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=27" />
-    <link rel="stylesheet" href="./styles.css?v=35" />
+    <link rel="stylesheet" href="./styles.css?v=36" />
   </head>
   <body>
     <main class="app">
       <!-- TOP BAR -->
       <header class="topbar">
-        <button id="menuDistrictBtn" class="icon-circle" type="button" aria-label="Xem theo quận">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <line x1="5" y1="7" x2="19" y2="7" />
-            <line x1="5" y1="12" x2="19" y2="12" />
-            <line x1="5" y1="17" x2="19" y2="17" />
-          </svg>
-        </button>
-
-        <div class="topbar-center">
+        <div id="topbarCenter" class="topbar-center" data-display="brand">
           <button id="brandResetBtn" class="brand-mark" type="button" aria-label="Food Locket">
             <svg viewBox="0 0 28 28" fill="currentColor">
               <path d="M14 1.5l2.5 6.4 6.2-3.1-1.9 6.6 6.7 1.8-5.7 3.9 3.6 5.9-6.8-.9-1.1 6.7-3.5-5.9-6.2 3.1 1.9-6.6-6.7-1.8 5.7-3.9-3.6-5.9 6.8.9L14 1.5z" />
@@ -162,6 +154,12 @@
           <video class="camera-video hidden" data-moment-video autoplay muted playsinline aria-label="Camera trực tiếp"></video>
           <div class="camera-controls">
             <button class="camera-shutter" type="button" data-moment-snapshot aria-label="Chụp ảnh" disabled></button>
+            <button class="camera-switch" type="button" data-moment-switch aria-label="Đổi sang camera trước" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 10a8 8 0 0 0-13.7-5.7L4 6.6m0 0V3m0 3.6h3.6M4 14a8 8 0 0 0 13.7 5.7l2.3-2.3m0 0V21m0-3.6h-3.6"/>
+                <circle cx="12" cy="12" r="2.5"/>
+              </svg>
+            </button>
           </div>
           <button class="camera-stop" type="button" data-moment-stop aria-label="Tắt camera">Tắt</button>
         </div>
@@ -230,6 +228,12 @@
           <video id="spotLiveVideo" class="camera-video hidden" autoplay muted playsinline aria-label="Camera trực tiếp"></video>
           <div class="camera-controls">
             <button id="spotLiveTake" class="camera-shutter" type="button" aria-label="Chụp ảnh" disabled></button>
+            <button id="spotLiveSwitch" class="camera-switch" type="button" aria-label="Đổi sang camera trước" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 10a8 8 0 0 0-13.7-5.7L4 6.6m0 0V3m0 3.6h3.6M4 14a8 8 0 0 0 13.7 5.7l2.3-2.3m0 0V21m0-3.6h-3.6"/>
+                <circle cx="12" cy="12" r="2.5"/>
+              </svg>
+            </button>
           </div>
           <button id="spotLiveStop" class="camera-stop" type="button" aria-label="Tắt camera">Tắt</button>
         </div>
@@ -491,6 +495,10 @@
         </section>
 
         <div class="sheet-menu">
+          <button id="appSoundBtn" class="sheet-menu-btn" type="button" role="switch" aria-checked="true">
+            <span>Âm thanh trong ứng dụng</span>
+            <span class="profile-sound-status" data-sound-status aria-hidden="true">Bật</span>
+          </button>
           <button id="copyLinkMenuBtn" class="sheet-menu-btn" type="button">
             <span>Copy link gửi bạn bè</span>
             <span>↗</span>
@@ -583,6 +591,6 @@
       <img id="lightboxImg" class="lightbox-img" alt="Xem ảnh lớn" />
     </div>
 
-    <script type="module" src="./app.js?v=35"></script>
+    <script type="module" src="./app.js?v=36"></script>
   </body>
 </html>

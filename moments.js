@@ -1,4 +1,4 @@
-import { createLiveCamera, makeCameraFrame } from './live-camera.js?v=35';
+import { createLiveCamera, makeCameraFrame } from './live-camera.js?v=36';
 import { POST_PUSH_URL } from './post-push-config.js?v=31';
 
 const photoLimit = 3;
@@ -69,7 +69,7 @@ function expiryLabel(item) {
   return minutes >= 60 ? `Còn ${Math.ceil(minutes / 60)} giờ` : `Còn ${minutes} phút`;
 }
 
-export function createMoments({ section, composer, viewer, getUser, getName, requestAccount, notify }) {
+export function createMoments({ section, composer, viewer, getUser, getName, requestAccount, notify, playSound }) {
   const select = (root, name) => root.querySelector('[data-moment-' + name + ']');
   const inSection = name => select(section, name);
   const inComposer = name => select(composer, name);
@@ -336,6 +336,7 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
     inComposer('native').disabled = working || submitting || full;
     if (liveCamera.live) inComposer('native').classList.add('hidden');
     inComposer('snapshot').disabled = !liveCamera.ready || working || submitting || full;
+    inComposer('switch').disabled = inComposer('snapshot').disabled;
     inComposer('submit').disabled = working || submitting || !draft.length;
     inComposer('close').disabled = submitting;
     inComposer('status').disabled = submitting;
@@ -438,6 +439,7 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
       render(true);
       scheduleExpiration();
       markSeen(moment.createdAt);
+      playSound('published');
       notify('Đã đăng Tin 24h.', 'success');
     } catch (error) {
       if (version === draftVersion) {
@@ -455,6 +457,7 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
 
   const liveCamera = createLiveCamera({
     video: camera,
+    switchButton: inComposer('switch'),
     canOpen: () => composer.open && !working && !submitting && draft.length < photoLimit,
     useNative: () => inComposer('native-camera').click(),
     onChange: updateDraft,
@@ -471,7 +474,9 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
     addPhotos(async append => {
       try {
         const frame = makeCameraFrame(camera);
-        append(await createDraftPhoto(frame, frame.width, frame.height));
+        const photo = await createDraftPhoto(frame, frame.width, frame.height);
+        if (composer.open) playSound('shutter');
+        append(photo);
       } finally {
         liveCamera.stop();
       }
