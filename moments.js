@@ -70,7 +70,9 @@ function expiryLabel(item) {
   return minutes >= 60 ? `Còn ${Math.ceil(minutes / 60)} giờ` : `Còn ${minutes} phút`;
 }
 
-export function createMoments({ section, composer, viewer, getUser, getName, requestAccount, notify, playSound }) {
+export function createMoments({
+  section, composer, viewer, getUser, getName, renderAuthorAvatar, requestAccount, notify, playSound,
+}) {
   const select = (root, name) => root.querySelector('[data-moment-' + name + ']');
   const inSection = name => select(section, name);
   const inComposer = name => select(composer, name);
@@ -262,6 +264,11 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
     inViewer('next').disabled = currentPhoto === viewing.length - 1;
   }
 
+  function refreshAuthorAvatar() {
+    const moment = viewing[currentPhoto]?.item;
+    if (viewer.open && moment) renderAuthorAvatar(inViewer('view-avatar'), moment);
+  }
+
   async function showPhoto(index) {
     if (index < 0 || index >= viewing.length) return;
     cancelViewing();
@@ -270,7 +277,7 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
     const photo = viewing[index];
     const status = inViewer('view-status');
     viewer.querySelector('h2').textContent = photo.item.name;
-    inViewer('view-avatar').textContent = photo.item.name.charAt(0).toLocaleUpperCase('vi');
+    refreshAuthorAvatar();
     inViewer('view-time').textContent = expiryLabel(photo.item);
     status.textContent = photo.item.status;
     status.classList.toggle('hidden', !photo.item.status);
@@ -578,6 +585,7 @@ export function createMoments({ section, composer, viewer, getUser, getName, req
       }
     },
     checkAccount,
+    refreshAuthorAvatar,
     openNotification(id) {
       if (!momentId.test(id)) return;
       pendingNotification = id;

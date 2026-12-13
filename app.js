@@ -28,7 +28,7 @@ import {
 import { DISTRICTS, matchDistrictFromText, nearestDistrictByCoords } from './districts.js?v=30';
 import { DEFAULT_FIREBASE_CONFIG } from './firebase-config.js?v=27';
 import { createPostPushSettings } from './post-push.js?v=33';
-import { createMoments } from './moments.js?v=37';
+import { createMoments } from './moments.js?v=38';
 import { createSoundEffects } from './sound-effects.js?v=36';
 import { createLiveCamera, snapCameraPhoto } from './live-camera.js?v=36';
 
@@ -3836,6 +3836,7 @@ async function connectBackend() {
             applyLoadedProfile(byPin.get(state.accountPin));
           }
         }
+        moments.refreshAuthorAvatar();
         renderAll();
       },
       () => {
@@ -4433,6 +4434,10 @@ const moments = createMoments({
   viewer: el.momentViewer,
   getUser: getSignedInUser,
   getName: getAuthorName,
+  renderAuthorAvatar: (container, moment) => {
+    const { avatar } = resolveAuthorInfo({ ownerUid: moment.author, author: moment.name });
+    renderAvatarBox(container, avatar, moment.name);
+  },
   requestAccount: callback => {
     if (!state.accountPin) openPinModal(callback);
     else ensureSignedIn().then(callback).catch(() => showToast('Chưa kết nối được tài khoản, bạn thử lại nhé.'));

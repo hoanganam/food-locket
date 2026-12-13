@@ -3050,6 +3050,7 @@ body.toast-over-sheet .topbar {
 .moment-viewer:not([open]) { display: none; }
 .moment-viewer::backdrop { background: #0a0a0d; }
 .moment-viewer .story-viewer-title { margin: 0; }
+.moment-viewer .story-viewer-avatar { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .moment-viewer .story-viewer-close { width: 44px; height: 44px; }
 .moment-view-body { flex: 1; min-height: 0; position: relative; }
 .moment-view-body .story-viewer-stage {
